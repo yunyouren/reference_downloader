@@ -2,6 +2,56 @@
 
 学术论文下载工具集。支持两种模式：从 PDF 批量提取并下载参考文献，以及通过 DOI/标题/URL 快速下载单篇论文。
 
+## 推荐入口
+
+- `download_paper.py` 用于下载单篇论文。
+- `batch_download.py` 用于下载 CSV 或 JSON 清单，支持断点续传和 `download_manifest.csv`。
+- `check_cookie.py` 用于检查 IEEE Cookie 是否能取得有效 PDF，不会输出 Cookie 内容。
+- `reference_tool.py` 用于从源论文 PDF 提取参考文献并下载。
+
+## 两个独立使用面
+
+项目分成两个可以独立使用的入口，共享 `core/`、`src/` 和 `site_handlers/` 底层代码。
+
+- **AI Skill**：加载 [`skills/paper-download/SKILL.md`](skills/paper-download/SKILL.md) 后，AI 可以完成单篇下载、CSV/JSON 批量下载、PDF/DOCX 参考文献下载、Cookie 检查、断点续传和结果复核。Claude 兼容路径保留在 [`.claude/skills/paper-download/skill.md`](.claude/skills/paper-download/skill.md)。
+- **独立 GUI**：运行 `python -m gui`，或直接运行 `reference_tool_gui.py`。Windows 用户可以使用打包后的 `ReferenceTool.exe`，不需要 AI 环境。
+
+GUI 和 AI Skill 使用同一套配置、Cookie 格式、批量入口和离线回归测试，因此两种使用方式的结果可以互相接续。
+
+公共的 HTTP、检索、PDF 校验和站点处理代码统一放在 `core/`、`src/` 和 `site_handlers/`。
+GUI 和 DOCX 入口保留用于兼容特殊工作流，新功能应优先接入上述公共模块。
+
+### 批量下载
+
+```powershell
+python batch_download.py --input papers.csv --cookies cookies.txt --output outputs/papers `
+  --workers 8 --publisher-workers 1 --publisher-delay 1.5
+```
+
+标题检索可以并发，出版社 PDF 下载默认限为一个并发，避免 IEEE 限流。
+结果写入 `download_manifest.csv`，检索结果写入 `candidate_cache.json`。
+没有 DOI 的条目会额外写入 `doi_review.csv`，其中的候选 DOI 需要人工确认后再回填到原始清单。
+
+也可以使用配置文件运行：
+
+```powershell
+python batch_download.py --config config/batch_download.config.example.json
+```
+
+配置文件可以提供 `input`，命令行参数会覆盖同名配置。程序会在联网前检查输入文件、超时、并发和缓存有效期，错误会直接指出字段和原因。
+
+### Cookie 检查
+
+```powershell
+python check_cookie.py --cookies cookies.txt `
+  --doi 10.1109/TPEL.2022.3192052 `
+  --doi 10.1109/TIE.2025.3603071
+```
+
+退出码为 0 表示测试 DOI 成功取得可解析 PDF。联网测试产物集中放在 `.test_artifacts/`，不作为正式输出。
+
+使用机构 Cookie 时，先在浏览器完成登录并导出 Cookie。下载、重试、Cookie 检查和人工复核完成前，保持浏览器登录状态和浏览器窗口打开。浏览器关闭或登录态失效后，Cookie 文件仍在磁盘上也可能无法继续访问付费全文。
+
 ## 两种使用方式
 
 | | `download_paper.py` | `reference_tool.py` |
@@ -62,7 +112,14 @@ python -m pytest tests -q
 ### 安装依赖
 
 ```bash
-pip install requests pypdf tqdm pdfplumber
+pip install -r requirements.txt
+```
+
+构建 Windows 可执行文件时再安装构建依赖：
+
+```bash
+pip install -r requirements-build.txt
+python scripts/build_exe.py --all
 ```
 
 ### 单篇下载（快速）
@@ -98,7 +155,11 @@ python reference_tool.py --input "你的论文.pdf" --output references_output \
 
 ```bash
 python reference_tool_gui.py
+# 或
+python -m gui
 ```
+
+GUI 选择 CSV/JSON 时直接调用 `batch_download.py` 的批量 API，状态栏会显示完成数、成功数、已存在数和失败数，不需要启动额外的子进程。
 
 ## 输出文件
 
@@ -166,6 +227,9 @@ references_output/
 ├── download_paper.py               # 单篇快速下载
 ├── reference_tool.py               # 命令行主程序（参考文献批量下载）
 ├── reference_tool_gui.py           # GUI 主程序
+├── gui/                            # 独立 GUI 模块入口（python -m gui）
+├── skills/paper-download/          # AI 使用的完整 Skill
+├── archive/legacy/                 # 兼容入口说明
 ├── src/
 │   ├── models.py                   # 数据模型（ReferenceItem, PipelineConfig 等）
 │   ├── parsers.py                  # PDF 引用解析
@@ -185,7 +249,7 @@ references_output/
 │   ├── springer.py
 │   ├── ieee.py
 │   └── domain_analyzer.py
-├── tests/                          # 234 个单元测试
+├── tests/                          # 单元测试和离线批量回归测试
 ├── docs/
 ├── cookies/                        # 机构 Cookies（不入 git）
 └── dist/                           # 打包输出（不入 git）
@@ -201,7 +265,7 @@ python -m pytest tests/ -v
 python -m pytest tests/ -q --cov=src --cov-report=term-missing
 ```
 
-当前：234 passed，覆盖率 56%。
+当前验证：338 passed。联网下载仍取决于 Cookie 有效期、机构权限和出版社限流策略。
 
 ### 添加新 DOI 模板
 

@@ -19,7 +19,8 @@ class TestBuildDoiCandidate:
     def test_ieee(self):
         url = build_doi_candidate("10.1109/TPEL.2023.1234567")
         assert url is not None
-        assert "ieeexplore.ieee.org" in url
+        assert "doi.org" in url
+        assert "10.1109%2FTPEL.2023.1234567" in url
 
     def test_arxiv(self):
         url = build_doi_candidate("10.48550/arXiv.2301.00001")

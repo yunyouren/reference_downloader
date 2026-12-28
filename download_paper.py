@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse, quote
@@ -32,6 +33,7 @@ from src.lookup import (
     lookup_unpaywall_by_title,
     lookup_europepmc_pdf_urls_by_title,
     lookup_biorxiv_pdf_urls_by_title,
+    lookup_crossref_doi_urls_by_title,
     unique_preserve_order,
 )
 from src.downloader import load_cookies_txt, make_session as make_download_session, merge_cookie_jars
@@ -39,6 +41,31 @@ from core.pdf_files import is_readable_pdf, save_pdf_stream
 from core.verify import sanitize_filename_component
 from core.verify import assess_pdf
 from core.pdf_files import move_without_overwrite
+from core.html import extract_ieee_arnumber, extract_ieee_pdf_url
+
+
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+_download_diagnostics = threading.local()
+
+
+def get_download_diagnostics() -> list[dict[str, str]]:
+    """Return diagnostics for the most recent download attempt in this thread."""
+    return list(getattr(_download_diagnostics, "rows", []))
+
+
+def _download_should_retry() -> bool:
+    rows = get_download_diagnostics()
+    if not rows:
+        return True
+    for row in rows:
+        code = row.get("status_code", "")
+        if row.get("error") or code in {"408", "425", "429"} or code.startswith("5"):
+            return True
+    return False
 
 
 def make_session(user_agent: str, cookies_path: Path | None = None) -> requests.Session:
@@ -53,23 +80,71 @@ def _try_fetch_pdf(
     timeout: int,
 ) -> tuple[bytes | None, str, str]:
     """Accept only structurally readable PDFs, never trust a suffix or MIME type."""
-    resp = None
-    try:
-        resp = session.get(url, timeout=timeout, stream=True, allow_redirects=True)
-        if not resp.ok:
-            return None, "", ""
-        ct = (resp.headers.get("content-type") or "").lower()
-        final_url = resp.url or url
+    diagnostics: list[dict[str, str]] = []
+    _download_diagnostics.rows = diagnostics
 
-        content = resp.content
-        if is_readable_pdf(content):
-            return content, final_url, ct
-        return None, "", ""
-    except requests.RequestException:
-        return None, "", ""
-    finally:
-        if resp is not None:
-            resp.close()
+    def fetch(candidate_url: str) -> tuple[bytes | None, str, str, bytes]:
+        resp = None
+        try:
+            headers = {}
+            parsed = urlparse(candidate_url)
+            if (parsed.hostname or "").lower() == "ieeexplore.ieee.org":
+                headers = {
+                    "Accept": "application/pdf,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                }
+                if candidate_url != url:
+                    headers["Referer"] = url
+            resp = session.get(candidate_url, timeout=timeout, stream=True,
+                               allow_redirects=True, headers=headers)
+            if not resp.ok:
+                return None, "", "", b""
+            ct = (resp.headers.get("content-type") or "").lower()
+            final_url = resp.url or candidate_url
+            content = resp.content
+            diagnostics.append({
+                "url": candidate_url,
+                "final_url": final_url,
+                "status_code": str(resp.status_code),
+                "content_type": ct,
+                "pdf_header": "true" if is_readable_pdf(content) else "false",
+            })
+            if is_readable_pdf(content):
+                return content, final_url, ct, content
+            return None, final_url, ct, content
+        except requests.RequestException as exc:
+            diagnostics.append({"url": candidate_url, "status_code": "", "error": type(exc).__name__})
+            return None, "", "", b""
+        finally:
+            if resp is not None:
+                resp.close()
+
+    content, final_url, content_type, body = fetch(url)
+    if content is not None:
+        return content, final_url, content_type
+
+    arnumber = extract_ieee_arnumber(final_url or url)
+    if arnumber and body:
+        direct_pdf_url = extract_ieee_pdf_url(
+            body.decode("utf-8", errors="ignore"),
+            base_url=final_url or url,
+            arnumber=arnumber,
+        )
+        if direct_pdf_url:
+            content, direct_final_url, direct_content_type, _ = fetch(direct_pdf_url)
+            if content is not None:
+                return content, direct_final_url, direct_content_type
+
+        # IEEE sometimes omits the download URL from the HTML while accepting
+        # the browser-style stampPDF endpoint for the same document.
+        ieee_host = (urlparse(final_url or url).hostname or "").lower()
+        if ieee_host == "ieeexplore.ieee.org":
+            stamp_url = f"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber={arnumber}"
+            content, stamp_final_url, stamp_content_type, _ = fetch(stamp_url)
+            if content is not None:
+                return content, stamp_final_url, stamp_content_type
+
+    return None, "", ""
 
 
 def _resolve_filename(url: str, content_type: str | None = None) -> str:
@@ -108,6 +183,7 @@ def resolve_title(session: requests.Session, title: str, email: str, timeout: in
     all_urls: list[str] = []
 
     sources = [
+        ("crossref", lambda: lookup_crossref_doi_urls_by_title(session, title, timeout=timeout)),
         ("arxiv", lambda: lookup_arxiv_pdf_urls_by_title(session, title, timeout=timeout)),
         ("semantic_scholar", lambda: lookup_semanticscholar_pdf_urls_by_title(session, title, timeout=timeout)),
         ("openalex", lambda: lookup_openalex_pdf_urls_by_title(session, title, timeout=timeout)),
@@ -117,11 +193,14 @@ def resolve_title(session: requests.Session, title: str, email: str, timeout: in
     ]
 
     for name, fn in sources:
-        try:
-            result = fn()
-            all_urls.extend(result)
-        except Exception:
-            pass
+        for attempt in range(2):
+            try:
+                result = fn()
+                all_urls.extend(result)
+                break
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.4)
 
     return unique_preserve_order(all_urls)
 
@@ -132,7 +211,8 @@ def download_paper(
     output_dir: Path,
     timeout: int,
     max_try: int = 5,
-    *, expected_title: str = "", expected_doi: str = "",
+    *, expected_title: str = "", expected_doi: str = "", expected_year: int | None = None,
+    expected_surname: str = "",
 ) -> Path | None:
     """Try candidates sequentially; save the first valid PDF found."""
     tried = 0
@@ -142,23 +222,28 @@ def download_paper(
             break
 
         print(f"  [{tried}] Trying: {url[:100]}...")
-        content, final_url, content_type = _try_fetch_pdf(session, url, timeout)
-        if content is not None:
-            filename = _resolve_filename(final_url, content_type)
-            if not filename.lower().endswith(".pdf"):
-                filename = f"{filename}.pdf"
-            output_path = save_pdf_stream(output_dir / filename, [content])
-            if output_path is not None:
-                decision = assess_pdf(out_file=output_path, expected_title=expected_title,
-                    expected_dois=[expected_doi] if expected_doi else [], ref_year=None,
-                    surname="", verify_title_threshold=.65, verify_weights=None,
-                    check_identity=bool(expected_title or expected_doi), source_url=final_url)
-                if decision.outcome == "downloaded_pdf":
-                    print(f"  -> Saved: {output_path}")
-                    return output_path
-                folder = "review_pdfs" if decision.outcome == "needs_review" else "rejected_pdfs"
-                retained = move_without_overwrite(output_path, output_dir / folder / output_path.name)
-                print(f"  -> Not confirmed as main text ({decision.reason}): {retained}")
+        for retry in range(3):
+            content, final_url, content_type = _try_fetch_pdf(session, url, timeout)
+            if content is not None:
+                filename = _resolve_filename(final_url, content_type)
+                if not filename.lower().endswith(".pdf"):
+                    filename = f"{filename}.pdf"
+                output_path = save_pdf_stream(output_dir / filename, [content])
+                if output_path is not None:
+                    decision = assess_pdf(out_file=output_path, expected_title=expected_title,
+                        expected_dois=[expected_doi] if expected_doi else [], ref_year=expected_year,
+                        surname=expected_surname, verify_title_threshold=.65, verify_weights=None,
+                        check_identity=bool(expected_title or expected_doi), source_url=final_url)
+                    if decision.outcome == "downloaded_pdf":
+                        print(f"  -> Saved: {output_path}")
+                        return output_path
+                    folder = "review_pdfs" if decision.outcome == "needs_review" else "rejected_pdfs"
+                    retained = move_without_overwrite(output_path, output_dir / folder / output_path.name)
+                    print(f"  -> Not confirmed as main text ({decision.reason}): {retained}")
+            if retry < 2 and _download_should_retry():
+                time.sleep(1.0 * (2 ** retry))
+            else:
+                break
 
         # Brief pause between candidates
         if tried < min(max_try, len(candidates)):
@@ -177,7 +262,7 @@ def main():
     parser.add_argument("--cookies", help="Netscape cookies.txt for authenticated access")
     parser.add_argument("--unpaywall-email", default="", help="Email for Unpaywall API (recommended)")
     parser.add_argument("--timeout", type=int, default=20, help="HTTP timeout seconds")
-    parser.add_argument("--user-agent", default="PaperDownloader/1.0", help="HTTP User-Agent")
+    parser.add_argument("--user-agent", default=DEFAULT_USER_AGENT, help="HTTP User-Agent")
     parser.add_argument("--max-try", type=int, default=5, help="Max candidate URLs to try")
     args = parser.parse_args()
 

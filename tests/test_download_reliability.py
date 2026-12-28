@@ -79,6 +79,50 @@ def test_single_accepts_real_pdf_without_pdf_headers():
     assert content == body
 
 
+def test_single_follows_ieee_html_to_pdf_endpoint():
+    html = b'<iframe src="/stampPDF/getPDF.jsp?tp=&arnumber=1234567"></iframe>'
+    pdf = pdf_bytes("IEEE test paper")
+    session = Mock()
+    session.get.side_effect = [
+        response(html, "https://ieeexplore.ieee.org/document/1234567", "text/html"),
+        response(pdf, "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber=1234567"),
+    ]
+
+    content, final_url, _ = single._try_fetch_pdf(
+        session,
+        "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=1234567",
+        1,
+    )
+
+    assert content == pdf
+    assert "stampPDF/getPDF.jsp" in final_url
+    assert session.get.call_count == 2
+
+
+def test_title_resolution_uses_crossref_doi(monkeypatch):
+    class FakeResponse:
+        ok = True
+
+        def json(self):
+            return {"message": {"items": [{
+                "title": ["A test paper about small dc-link capacitors"],
+                "DOI": "10.1109/TEST.2024.1234567",
+            }]}}
+
+    session = Mock()
+    session.get.return_value = FakeResponse()
+    monkeypatch.setattr(single, "lookup_arxiv_pdf_urls_by_title", lambda *args, **kwargs: [])
+    monkeypatch.setattr(single, "lookup_semanticscholar_pdf_urls_by_title", lambda *args, **kwargs: [])
+    monkeypatch.setattr(single, "lookup_openalex_pdf_urls_by_title", lambda *args, **kwargs: [])
+    monkeypatch.setattr(single, "lookup_unpaywall_by_title", lambda *args, **kwargs: [])
+    monkeypatch.setattr(single, "lookup_europepmc_pdf_urls_by_title", lambda *args, **kwargs: [])
+    monkeypatch.setattr(single, "lookup_biorxiv_pdf_urls_by_title", lambda *args, **kwargs: [])
+
+    result = single.resolve_title(session, "A test paper about small dc-link capacitors", "", 1)
+
+    assert result == ["https://doi.org/10.1109%2FTEST.2024.1234567"]
+
+
 def test_single_never_overwrites_previous_paper(tmp_path):
     first, second = pdf_bytes("First paper"), pdf_bytes("Second paper")
     session = Mock()

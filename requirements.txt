@@ -3,3 +3,4 @@ pypdf>=3.0
 pdfplumber>=0.7
 tqdm>=4.64
 python-docx>=0.8
+fonttools>=4.0

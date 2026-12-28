@@ -1,0 +1,11 @@
+{
+  "input": "papers.csv",
+  "cookies": "cookies.txt",
+  "output": "outputs/papers",
+  "timeout": 30,
+  "max_try": 3,
+  "workers": 8,
+  "publisher_workers": 1,
+  "publisher_delay": 1.5,
+  "cache_ttl_days": 30
+}

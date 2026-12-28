@@ -140,6 +140,32 @@ def unique_preserve_order(values: Iterable[str]) -> list[str]:
     return out
 
 
+def lookup_crossref_doi_urls_by_title(
+    session: requests.Session,
+    title: str,
+    timeout: int,
+) -> list[str]:
+    """Find DOI resolver URLs for a title through Crossref."""
+    response = session.get(
+        "https://api.crossref.org/works",
+        params={"query.bibliographic": title, "rows": 5},
+        timeout=timeout,
+    )
+    if not response.ok:
+        return []
+
+    urls: list[str] = []
+    for item in response.json().get("message", {}).get("items", []):
+        raw_titles = item.get("title") or []
+        candidate_title = str(raw_titles[0] or "") if raw_titles else ""
+        if secondary_title_score(candidate_title, title) < 0.6:
+            continue
+        doi = str(item.get("DOI") or "").strip()
+        if doi:
+            urls.append(f"https://doi.org/{quote(doi, safe='')}")
+    return unique_preserve_order(urls)
+
+
 # ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------

@@ -44,6 +44,18 @@ def test_load_summary_from_output_valid_json(tmp_path: Path) -> None:
     assert summary["failed"] == 1
 
 
+def test_load_summary_from_output_batch_manifest(tmp_path: Path) -> None:
+    (tmp_path / "download_manifest.csv").write_text(
+        "index,status\n1,success\n2,already_exists\n3,failed\n4,\n",
+        encoding="utf-8-sig",
+    )
+    summary = load_summary_from_output(tmp_path)
+    assert summary["total"] == 4
+    assert summary["downloaded_pdf"] == 2
+    assert summary["failed"] == 1
+    assert summary["not_attempted"] == 1
+
+
 def test_load_gui_config_payload_jsonc_and_bom(tmp_path: Path) -> None:
     cfg = tmp_path / "cfg.json"
     text = "\ufeff" + '{\n  "input": "a.pdf", // comment\n  "workers": 4,\n}\n'

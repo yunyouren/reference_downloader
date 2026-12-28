@@ -25,6 +25,7 @@ DATA_FILES = [
     ("config/reference_tool.config.example.json", "."),
     ("README.md", "."),
     ("docs/cookies_setup_guide.md", "."),
+    ("config/batch_download.config.example.json", "config"),
 ]
 
 # 需要包含的目录
@@ -123,7 +124,7 @@ def build_gui():
     if result.returncode == 0:
         exe_path = DIST_DIR / "ReferenceTool.exe"
         if exe_path.exists():
-            print(f"\n✓ GUI executable created: {exe_path}")
+            print(f"\n[OK] GUI executable created: {exe_path}")
             print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
             return True
     return False
@@ -180,10 +181,57 @@ def build_cli():
     if result.returncode == 0:
         exe_path = DIST_DIR / "reference_tool.exe"
         if exe_path.exists():
-            print(f"\n✓ CLI executable created: {exe_path}")
+            print(f"\n[OK] CLI executable created: {exe_path}")
             print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
             return True
     return False
+
+
+def _build_console_script(name: str, script_name: str, hidden_imports: list[str]) -> bool:
+    """Build a console entry point with the same dependency policy."""
+    print("\n" + "=" * 50)
+    print(f"Building {name} executable...")
+    print("=" * 50)
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        f"--name={name}", "--console", "--onefile", "--clean", "--noconfirm",
+    ]
+    for mod in EXCLUDE_MODULES:
+        cmd.extend(["--exclude-module", mod])
+    for imp in hidden_imports:
+        cmd.extend(["--hidden-import", imp])
+    for src, dst in DATA_FILES:
+        src_path = ROOT_DIR / src
+        if src_path.exists():
+            cmd.extend(["--add-data", f"{src_path}{os.pathsep}{dst}"])
+    for dir_name in DATA_DIRS:
+        dir_path = ROOT_DIR / dir_name
+        if dir_path.exists():
+            cmd.extend(["--add-data", f"{dir_path}{os.pathsep}{dir_name}"])
+    cmd.append(str(ROOT_DIR / script_name))
+    result = subprocess.run(cmd, cwd=ROOT_DIR)
+    exe_path = DIST_DIR / f"{name}.exe"
+    if result.returncode == 0 and exe_path.exists():
+        print(f"\n[OK] Executable created: {exe_path}")
+        print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
+        return True
+    return False
+
+
+def build_batch_downloader() -> bool:
+    return _build_console_script(
+        "batch_download",
+        "batch_download.py",
+        ["pypdf", "requests", "requests.adapters", "requests.cookies", "requests.sessions", "urllib3"],
+    )
+
+
+def build_cookie_checker() -> bool:
+    return _build_console_script(
+        "check_cookie",
+        "check_cookie.py",
+        ["pypdf", "requests", "requests.adapters", "requests.cookies", "requests.sessions", "urllib3"],
+    )
 
 
 def create_release_package():
@@ -199,6 +247,8 @@ def create_release_package():
     exe_files = [
         ("ReferenceTool.exe", "ReferenceTool.exe"),
         ("reference_tool.exe", "reference_tool.exe"),
+        ("batch_download.exe", "batch_download.exe"),
+        ("check_cookie.exe", "check_cookie.exe"),
     ]
 
     for src, dst in exe_files:
@@ -211,6 +261,7 @@ def create_release_package():
     config_files = [
         "domain_cookies.json",
         "config/reference_tool.config.example.json",
+        "config/batch_download.config.example.json",
         "README.md",
         "docs/cookies_setup_guide.md",
     ]
@@ -218,7 +269,17 @@ def create_release_package():
     for f in config_files:
         src_path = ROOT_DIR / f
         if src_path.exists():
-            shutil.copy2(src_path, release_dir / f)
+            target = release_dir / f
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_path, target)
+            print(f"  Copied: {f}")
+
+    for f in ["scripts/run_batch_download.ps1", "scripts/run_check_cookie.ps1", "scripts/run_reference_tool.ps1"]:
+        src_path = ROOT_DIR / f
+        if src_path.exists():
+            target = release_dir / f
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_path, target)
             print(f"  Copied: {f}")
 
     # 创建 cookies 目录
@@ -233,6 +294,8 @@ def create_release_package():
 
 1. 双击 ReferenceTool.exe 启动图形界面
    - 或使用 reference_tool.exe 进行命令行操作
+   - batch_download.exe 用于独立 CSV/JSON 批量下载
+   - check_cookie.exe 用于检查 Cookie 是否能取得有效 PDF
 
 2. 首次使用：
    - 选择输入 PDF 文件
@@ -245,6 +308,7 @@ def create_release_package():
    - 使用浏览器扩展导出 Cookies
    - 将 Cookies 文件放入 cookies/ 目录
    - 编辑 domain_cookies.json 配置
+   - 下载完成前保持浏览器登录状态和浏览器窗口打开
 
 4. 输出说明：
    - downloads/: 下载的 PDF 文件
@@ -252,21 +316,23 @@ def create_release_package():
    - download_log.csv: 下载日志
    - suggested_cookies_config.json: Cookies 配置建议
 
-详细文档请参考 README_reference_tool.md
+详细文档请参考 README.md 和 config/batch_download.config.example.json
 
 问题反馈: https://github.com/your-repo/issues
 """
     readme_path.write_text(readme_content, encoding="utf-8")
     print(f"  Created: 使用说明.txt")
 
-    print(f"\n✓ Release package created: {release_dir}")
+    print(f"\n[OK] Release package created: {release_dir}")
     return release_dir
 
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Build Reference Tool executables")
-    parser.add_argument("--cli", action="store_true", help="Also build CLI version")
+    parser.add_argument("--cli", action="store_true", help="Also build the legacy reference CLI")
+    parser.add_argument("--batch", action="store_true", help="Build the independent batch downloader")
+    parser.add_argument("--cookie-check", action="store_true", help="Build the independent cookie checker")
     parser.add_argument("--all", action="store_true", help="Build all versions")
     parser.add_argument("--no-clean", action="store_true", help="Don't clean build directories first")
     args = parser.parse_args()
@@ -285,16 +351,24 @@ def main():
         if not build_cli():
             success = False
 
+    if args.batch or args.all:
+        if not build_batch_downloader():
+            success = False
+
+    if args.cookie_check or args.all:
+        if not build_cookie_checker():
+            success = False
+
     # 创建发布包
     if success:
         create_release_package()
 
     print("\n" + "=" * 50)
     if success:
-        print("✓ Build completed successfully!")
+        print("[OK] Build completed successfully!")
         print(f"  Output: {DIST_DIR / 'ReferenceTool_Release'}")
     else:
-        print("✗ Build failed. Check the errors above.")
+        print("[FAIL] Build failed. Check the errors above.")
     print("=" * 50)
 
     return 0 if success else 1

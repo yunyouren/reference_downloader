@@ -21,7 +21,9 @@ DOI_URL_TEMPLATES: list[tuple[str, str]] = [
     ("10.1016/", "https://www.sciencedirect.com/science/article/pii/{suffix}/pdfft"),
     ("10.1146/", "https://www.annualreviews.org/doi/pdf/{doi}"),
     ("10.1021/", "https://pubs.acs.org/doi/pdf/{doi}"),
-    ("10.1109/", "https://ieeexplore.ieee.org/document/{suffix}"),
+    # IEEE DOI suffixes are not guaranteed to be IEEE article numbers. Let
+    # doi.org resolve the DOI so the actual numeric document ID is preserved.
+    ("10.1109/", "https://doi.org/{doi}"),
     ("10.1145/", "https://dl.acm.org/doi/pdf/{doi}"),
     ("10.1093/", "https://academic.oup.com/article-pdf/{doi}"),
     ("10.1073/", "https://www.pnas.org/doi/pdf/{doi}"),

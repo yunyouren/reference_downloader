@@ -40,6 +40,7 @@ domain_cookies.json
 
 # Generated outputs
 references_output*/
+.test_artifacts/
 
 # Documents
 *.pdf

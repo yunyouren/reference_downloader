@@ -1,127 +1,82 @@
 ---
 name: paper-download
-description: 论文下载工具。支持单篇快速下载（DOI/标题/URL）和参考文献批量下载（PDF/Word 两种输入）。集成多源搜索、Unpaywall 开放获取、机构 Cookies、标题校验重命名。
+description: 论文下载工具。一个 Skill 覆盖 DOI、标题、URL、PDF/DOCX 参考文献清单、CSV/JSON 批量下载、Cookie 检查、断点续传和 PDF 身份校验。
 ---
 
 # Paper Download Skill
 
-从 `reference_download/` 工具集，支持两种模式：
+这个 Skill 通过仓库根目录的公共脚本完成完整下载流程。AI 使用时只需要加载这一个 Skill，然后根据用户输入选择单篇、参考文献批量或清单批量模式。
 
-| 模式 | 输入 | 脚本 | 适用场景 |
-|------|------|------|----------|
-| **单篇下载** | DOI / 标题 / URL | `download_paper.py` | "帮我把这篇下回来" |
-| **批量引用下载** | 源论文 PDF 或 .docx | `reference_tool.py` / `run_docx_refs.py` | "把这篇的参考文献都下了" |
+## 工作目录和入口
 
-## 触发条件
+在仓库根目录运行命令。优先使用以下入口：
 
-### 单篇下载
-- "帮我下载这篇论文"
-- "下载 DOI 是 xxx 的论文"
-- "把这篇论文下回来"
-- "找一下这篇论文的 PDF"
-- "下载 https://arxiv.org/abs/xxxx"
+| 任务 | 入口 |
+|---|---|
+| DOI、标题或 URL 下载单篇论文 | `download_paper.py` |
+| CSV/JSON 清单批量下载 | `batch_download.py` |
+| 从源论文 PDF 提取并下载参考文献 | `reference_tool.py` |
+| DOCX 参考文献下载 | `run_docx_refs.py` |
+| Cookie 有效性检查 | `check_cookie.py` |
+| 桌面 GUI | `python -m gui` 或 `reference_tool_gui.py` |
 
-### 批量引用下载
-- "帮我下载这篇论文的参考文献"
-- "从这篇 PDF 下载引用文献"
-- "批量下载参考文献"
-- "把这个 Word 文档里的参考文献下载下来"
+## Cookie 使用提醒
 
-## 工具位置
+如果用户提供机构 Cookie，必须先提醒用户保持浏览器登录状态、浏览器窗口和机构登录页面不要关闭。下载、重试、Cookie 检查和人工复核完成前都保持打开。浏览器关闭或登录状态失效可能让后续请求返回 401/403，即使 Cookie 文件本身仍然存在也不代表还能访问全文。
 
-| 功能 | 脚本 |
-|------|------|
-| 单篇下载（DOI/标题/URL） | `download_paper.py` |
-| PDF 批量引用下载 | `reference_tool.py` |
-| Word (.docx) 批量引用下载 | `run_docx_refs.py` |
-| 图形界面 | `reference_tool_gui.py` |
-| 可执行文件 | `dist/ReferenceTool.exe` |
+不要在聊天、终端日志、manifest 或提交中输出 Cookie 内容。Cookie 文件放在 `cookies/` 或用户指定的安全路径，并且不要提交 Git。
 
----
+先运行 Cookie 检查，再开始大批量下载：
 
-## 模式 1：单篇论文下载
-
-```bash
-# 通过 DOI（最可靠）
-python download_paper.py --doi "10.1007/xxx" --output "pdfs/"
-
-# 通过标题搜索
-python download_paper.py --title "论文标题" --output "pdfs/"
-
-# 通过 URL
-python download_paper.py --url "https://arxiv.org/pdf/xxxx.pdf" --output "pdfs/"
-
-# 带机构 Cookies 下载付费论文
-python download_paper.py --doi "10.1109/xxx" --cookies "cookies/ieee.txt" --output "pdfs/"
+```powershell
+python check_cookie.py --cookies cookies/ieee.json `
+  --doi 10.1109/TPEL.2022.3192052
 ```
 
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `--doi` | 论文 DOI | — |
-| `--title` | 论文标题（自动多源搜索） | — |
-| `--url` | 直接 PDF 或落地页 URL | — |
-| `--output` | 输出目录 | `downloaded_paper/` |
-| `--cookies` | Netscape cookies.txt（机构登录） | 无 |
-| `--unpaywall-email` | Unpaywall API 邮箱 | 空 |
-| `--timeout` | HTTP 超时（秒） | 20 |
-| `--max-try` | 最多尝试的候选 URL 数 | 5 |
+退出码为 0 才表示测试 DOI 成功取得可解析 PDF。测试失败时保留诊断信息，降低出版社并发，并检查浏览器登录状态。
 
-**解析策略**：DOI → 出版商直链模板(23家) → Unpaywall → doi.org；标题 → arXiv → Semantic Scholar → OpenAlex → Europe PMC → bioRxiv
+## 单篇下载
 
----
-
-## 模式 2：批量参考文献下载
-
-### 安装依赖
-```bash
-pip install requests pypdf tqdm pdfplumber python-docx
+```powershell
+python download_paper.py --doi "10.1109/xxx" --cookies cookies/ieee.json --output outputs/paper
+python download_paper.py --title "Paper title" --output outputs/paper
+python download_paper.py --url "https://example.org/paper.pdf" --output outputs/paper
 ```
 
-### PDF 输入
-```bash
-python reference_tool.py --input "论文.pdf" --output "references/" \
-    --workers 12 --secondary-lookup --max-candidates-per-item 2 --retries 1
+下载成功必须同时满足可读 PDF 和身份校验。标题、DOI 或年份证据不足时，文件会进入复核目录或被判定失败。
+
+## CSV/JSON 批量下载
+
+CSV 至少包含 `title`，推荐包含 `index,year,title,doi,author`。JSON 可以是数组，也可以是 `{"papers": [...]}`。
+
+```powershell
+python batch_download.py --input papers.csv --cookies cookies/ieee.json `
+  --output outputs/papers --workers 8 --publisher-workers 1 --publisher-delay 1.5
 ```
 
-### Word (.docx) 输入
-```bash
-python run_docx_refs.py --input "文献.docx" --output "references/" \
-    --workers 12 --secondary-lookup --max-candidates-per-item 2 --retries 1
+批量下载支持断点续传。结果包括 `download_manifest.csv`、`candidate_cache.json` 和 `doi_review.csv`。没有 DOI 的所有条目都会进入人工复核清单，确认候选 DOI 后回填原始 CSV/JSON 再次运行。
+
+配置文件可以包含 `input`，因此可以直接运行：
+
+```powershell
+python batch_download.py --config config/batch_download.config.example.json
 ```
 
-### 输出目录结构
-```
-references/<论文名>/
-├── numbered_references.md   # 编号 + 状态图标 + 落地页链接（一页全览）
-├── references.csv / .json   # 结构化数据
-├── download_log.csv         # 下载日志
-└── downloads/               # 下载的文件
-    ├── verified_pdfs/       # 校验通过并按标题重命名的 PDF
-    ├── mismatch_pdfs/       # 校验不通过的 PDF
-    └── landing_urls/        # 落地页链接
+出版社请求默认单并发并保留间隔。IEEE 等站点遇到 429/403 时不要盲目增加并发，先检查 Cookie，再使用断点续传重试。
+
+## 从参考文献提取批量下载
+
+```powershell
+python reference_tool.py --input source.pdf --output outputs/references
+python run_docx_refs.py --input source.docx --output outputs/references
 ```
 
-### 批量下载参数
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `--workers` | 并发线程数 | 8 |
-| `--secondary-lookup` | 启用二次检索（Crossref/OpenAlex） | false |
-| `--verify-title-rename` | 校验并按标题重命名 | true |
-| `--no-verify-title-rename` | 关闭标题校验重命名 | — |
-| `--resume` | 断点续传 | true |
-| `--skip-doi` | 跳过 DOI 直连 | false |
-| `--unpaywall-email` | Unpaywall API 邮箱 | 空 |
-| `--interactive` | 交互式 cookies 配置 | auto |
+GUI 对 PDF、DOCX、CSV 和 JSON 使用同一套底层下载逻辑。GUI 适合不使用命令行的用户，命令行和 Skill 适合自动化和批量任务。
 
----
+## 交付前核对
 
-## 通用配置
-
-**机构 Cookies**：导出浏览器登录态到 `cookies/`，编辑 `domain_cookies.json`。
-**调试模式**：`REFERENCE_DEBUG=1 python reference_tool.py ...`
-
-## 注意事项
-1. **DOI 最可靠**：单篇下载优先使用 DOI
-2. **Cookies 安全**：勿分享或提交到版本控制
-3. **合理使用**：遵守出版商条款，仅用于学术研究
-4. **请求频率**：避免被限流
+1. 确认输出目录和 `download_manifest.csv` 或 `references.json` 已写入。
+2. 统计成功、失败、待复核和未尝试条目。
+3. 检查 `doi_review.csv`，不要把候选 DOI 自动当作已确认 DOI。
+4. 对付费全文再次确认 Cookie 有效性和浏览器登录状态。
+5. 不提交 Cookie、PDF、临时目录和下载结果。

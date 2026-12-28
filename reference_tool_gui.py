@@ -7,6 +7,7 @@ import json
 import importlib.util
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ from core.pdf_files import contained_file, atomic_write_text
 from src.parsers import DOI_RE
 from src.lookup import guess_title_query, parse_first_author_surname, parse_ref_year
 from src.downloader import load_config_file, run_pipeline
+from batch_download import run_batch_download
 from src.models import ReferenceItem, PipelineConfig
 from core.runtime import RunCancelled
 
@@ -94,6 +96,7 @@ I18N = {
         "cookies_suggestion": "Cookies 配置建议",
         "view_cookies_suggestion": "查看 Cookies 建议",
         "no_cookies_suggestion": "暂无 Cookies 配置建议",
+        "batch_progress": "批量进度",
         "failed_refs": "失败条目",
         "no_source_refs": "无法识别来源",
         "domains_need_cookies": "需配置 Cookies 的域名",
@@ -164,6 +167,7 @@ I18N = {
         "cookies_suggestion": "Cookies Suggestion",
         "view_cookies_suggestion": "View Cookies Suggestion",
         "no_cookies_suggestion": "No cookies suggestion available",
+        "batch_progress": "Batch progress",
         "failed_refs": "Failed refs",
         "no_source_refs": "No source identified",
         "domains_need_cookies": "Domains need cookies",
@@ -322,13 +326,36 @@ def summarize_references_payload(rows: Any) -> dict[str, int]:
 
 def load_summary_from_output(output_dir: Path) -> dict[str, int]:
     path = output_dir / "references.json"
-    if not path.exists():
-        return summarize_references_payload([])
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return summarize_references_payload([])
-    return summarize_references_payload(data)
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+        if data is not None:
+            return summarize_references_payload(data)
+
+    # CSV/JSON list downloads use a manifest instead of references.json.
+    manifest = output_dir / "download_manifest.csv"
+    if manifest.exists():
+        import csv
+
+        try:
+            with manifest.open(newline="", encoding="utf-8-sig") as handle:
+                rows = list(csv.DictReader(handle))
+        except Exception:
+            rows = []
+        summary = {status: 0 for status in STATUS_ORDER}
+        summary.update({"total": len(rows), "resolved_by_secondary_lookup": 0})
+        for row in rows:
+            status = str(row.get("status") or "not_attempted")
+            if status in {"success", "already_exists"}:
+                summary["downloaded_pdf"] += 1
+            elif status == "failed":
+                summary["failed"] += 1
+            else:
+                summary["not_attempted"] += 1
+        return summary
+    return summarize_references_payload([])
 
 
 def load_suggested_cookies_config(output_dir: Path) -> dict[str, Any] | None:
@@ -547,6 +574,7 @@ class ReferenceToolGUI:
         self.verify_rename_mode_var = tk.StringVar(value=rename_mode_value_to_label("number_and_original", self.lang_var.get()))
         self.verify_threshold_var = tk.StringVar(value="0.55")
         self.status_var = tk.StringVar(value="")
+        self.batch_detail_var = tk.StringVar(value="")
 
         self._apply_recommended_defaults(notify_if_fallback=False)
         self._build_ui()
@@ -816,6 +844,7 @@ class ReferenceToolGUI:
 
         self.progress = ttk.Progressbar(left, mode="indeterminate")
         self.progress.pack(fill=tk.X, pady=(8, 0))
+        ttk.Label(left, textvariable=self.batch_detail_var, anchor="w").pack(fill=tk.X, pady=(3, 0))
 
         self.tabs = ttk.Notebook(left)
         self.tabs.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -834,7 +863,9 @@ class ReferenceToolGUI:
         self._refresh_static_texts()
 
     def _pick_input(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("PDF", "*.pdf"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(
+            filetypes=[("PDF or paper list", "*.pdf *.csv *.json"), ("All files", "*.*")]
+        )
         if path:
             self.input_var.set(path)
 
@@ -1133,7 +1164,8 @@ class ReferenceToolGUI:
                 "Install with: pip install pdfplumber",
             )
         Path(cfg["output"]).mkdir(parents=True, exist_ok=True)
-        self._append_log("$ run_pipeline()\n")
+        input_suffix = Path(cfg["input"]).suffix.lower()
+        self._append_log("$ run_batch_download()\n" if input_suffix in {".csv", ".json"} else "$ run_pipeline()\n")
         self.run_btn.state(["disabled"])
         self.stop_btn.state(["!disabled"])
         self.progress.start(10)
@@ -1146,6 +1178,23 @@ class ReferenceToolGUI:
 
     def _pipeline_runner(self, gui_cfg: dict[str, Any]) -> None:
         try:
+            input_path = Path(gui_cfg["input"])
+            if input_path.suffix.lower() in {".csv", ".json"}:
+                self.log_queue.put("$ run_batch_download()\n")
+                code = run_batch_download(
+                    input_path,
+                    cookies_path=gui_cfg.get("cookies") or None,
+                    output_dir=gui_cfg["output"],
+                    timeout=int(gui_cfg.get("timeout", 30)),
+                    max_try=max(1, int(gui_cfg.get("retries", 1))),
+                    workers=int(gui_cfg.get("workers", 8)),
+                    publisher_workers=1,
+                    publisher_delay=1.5,
+                    cache_ttl_days=float(gui_cfg.get("cache_ttl_days", 30.0)),
+                    progress_callback=lambda message: self.log_queue.put(f"[batch] {message}"),
+                )
+                self.log_queue.put("__EXIT__:%d" % code)
+                return
             cookies = gui_cfg.get("cookies")
             cfg = PipelineConfig(
                 input_pdf=Path(gui_cfg["input"]),
@@ -1217,6 +1266,9 @@ class ReferenceToolGUI:
                 line = self.log_queue.get_nowait()
                 if line.startswith("__EXIT__:"):
                     self._on_finished(int(line.split(":", 1)[1]))
+                elif line.startswith("[batch] batch_progress "):
+                    self._handle_batch_progress(line)
+                    self._refresh_summary()
                 else:
                     self._append_log(line)
                     if line.startswith(("initial:", "secondary:")):
@@ -1224,6 +1276,19 @@ class ReferenceToolGUI:
         except queue.Empty:
             pass
         self.root.after(120, self._pump_logs)
+
+    def _handle_batch_progress(self, line: str) -> None:
+        """Render structured batch progress without flooding the log view."""
+        values = dict(re.findall(r"(done|total|success|already_exists|failed)=(\d+)", line))
+        if not values:
+            return
+        label = self._tr("batch_progress")
+        self.batch_detail_var.set(
+            f"{label} {values.get('done', '0')}/{values.get('total', '?')} | "
+            f"success={values.get('success', '0')} | "
+            f"already_exists={values.get('already_exists', '0')} | "
+            f"failed={values.get('failed', '0')}"
+        )
 
     def _on_finished(self, code: int) -> None:
         self.progress.stop()
