@@ -237,6 +237,8 @@ references_output/
 }
 ```
 
+首次配置可以复制 [`config/domain_cookies.example.json`](config/domain_cookies.example.json) 到输出目录并改名为 `domain_cookies.json`，再把路径改成实际 Cookie 文件。示例不含任何凭据。
+
 详细说明见 [docs/cookies_setup_guide.md](docs/cookies_setup_guide.md)。
 
 ## 目录结构

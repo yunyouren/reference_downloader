@@ -1,0 +1,10 @@
+{
+  "ieeexplore.ieee.org": {
+    "cookies_path": "cookies/ieee.json",
+    "description": "机构登录后导出的 IEEE Cookie"
+  },
+  "link.springer.com": {
+    "cookies_path": "cookies/springer.json",
+    "description": "机构登录后导出的 Springer Cookie"
+  }
+}

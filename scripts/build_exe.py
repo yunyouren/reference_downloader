@@ -27,6 +27,7 @@ DATA_FILES = [
     ("README.md", "."),
     ("docs/cookies_setup_guide.md", "."),
     ("config/batch_download.config.example.json", "config"),
+    ("config/domain_cookies.example.json", "config"),
 ]
 
 # 需要包含的目录
@@ -264,6 +265,7 @@ def create_release_package():
         "domain_cookies.json",
         "config/reference_tool.config.example.json",
         "config/batch_download.config.example.json",
+        "config/domain_cookies.example.json",
         "README.md",
         "docs/cookies_setup_guide.md",
     ]
