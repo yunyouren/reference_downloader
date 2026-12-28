@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 from core.verify import VerifyWeights
+from core.version import __version__
 from src.models import PipelineConfig
 from src.downloader import load_config_file, run_pipeline
 
@@ -39,6 +40,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Extract references from PDF, number them, and download where possible."
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", help="JSON config file path")
     parser.add_argument("--input", "-i", required=False, help="Input paper PDF path")
     parser.add_argument("--output", "-o", default="references_output", help="Output directory")

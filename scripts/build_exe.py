@@ -21,6 +21,7 @@ BUILD_DIR = ROOT_DIR / "build"
 
 # 需要包含的数据文件
 DATA_FILES = [
+    ("LICENSE", "."),
     ("domain_cookies.json", "."),
     ("config/reference_tool.config.example.json", "."),
     ("README.md", "."),
@@ -259,6 +260,7 @@ def create_release_package():
 
     # 复制配置文件
     config_files = [
+        "LICENSE",
         "domain_cookies.json",
         "config/reference_tool.config.example.json",
         "config/batch_download.config.example.json",
@@ -318,7 +320,7 @@ def create_release_package():
 
 详细文档请参考 README.md 和 config/batch_download.config.example.json
 
-问题反馈: https://github.com/your-repo/issues
+问题反馈: https://github.com/yunyouren/reference_downloader/issues
 """
     readme_path.write_text(readme_content, encoding="utf-8")
     print(f"  Created: 使用说明.txt")

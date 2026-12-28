@@ -42,6 +42,7 @@ from core.verify import sanitize_filename_component
 from core.verify import assess_pdf
 from core.pdf_files import move_without_overwrite
 from core.html import extract_ieee_arnumber, extract_ieee_pdf_url
+from core.version import __version__
 
 
 DEFAULT_USER_AGENT = (
@@ -254,6 +255,7 @@ def download_paper(
 
 def main():
     parser = argparse.ArgumentParser(description="Download a single paper by DOI, title, or URL")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--doi", help="Paper DOI (e.g. 10.1007/s11071-021-06487-3)")
     group.add_argument("--title", help="Paper title for search")

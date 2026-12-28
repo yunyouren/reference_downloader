@@ -18,6 +18,7 @@ from pathlib import Path
 
 from download_paper import (DEFAULT_USER_AGENT, download_paper, get_download_diagnostics,
                             make_session, resolve_doi, resolve_title)
+from core.version import __version__
 from src.lookup import parse_first_author_surname
 
 
@@ -25,6 +26,12 @@ BATCH_CONFIG_KEYS = {
     "input", "cookies", "output", "timeout", "max_try", "workers",
     "publisher_workers", "publisher_delay", "cache_ttl_days",
 }
+
+_INDEX_FIELDS = ("index", "number", "编号", "序号", "id")
+_TITLE_FIELDS = ("title", "英文论文题目", "论文题目", "name")
+_YEAR_FIELDS = ("year", "年份", "出版年")
+_DOI_FIELDS = ("doi", "DOI", "doi号", "DOI号")
+_AUTHOR_FIELDS = ("author", "authors", "作者", "第一作者", "surname")
 
 
 def clean_filename(value: str) -> str:
@@ -48,9 +55,46 @@ def load_items(path: Path) -> list[dict[str, str]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             data = data.get("papers", [])
-        return [{str(k): str(v or "") for k, v in row.items()} for row in data]
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        return [{str(k): str(v or "") for k, v in row.items()} for row in csv.DictReader(handle)]
+        if not isinstance(data, list):
+            raise ValueError("JSON input must be an array or an object with a 'papers' array")
+        rows = data
+    else:
+        with path.open(newline="", encoding="utf-8-sig") as handle:
+            rows = list(csv.DictReader(handle))
+    items: list[dict[str, str]] = []
+    for row_number, row in enumerate(rows, 2):
+        if not isinstance(row, dict):
+            raise ValueError(f"input row {row_number} must be an object")
+        item = {str(k): str(v or "") for k, v in row.items()}
+        if not any(item.get(field, "").strip() for field in _TITLE_FIELDS):
+            raise ValueError(f"input row {row_number} is missing a title")
+        items.append(item)
+    return _normalise_item_indices(items)
+
+
+def _first_value(row: dict[str, str], fields: tuple[str, ...]) -> str:
+    for field in fields:
+        value = row.get(field, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _normalise_item_indices(items: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Ensure every input row has a stable, unique manifest/output index."""
+    counts: dict[str, int] = {}
+    normalised: list[dict[str, str]] = []
+    for position, row in enumerate(items, 1):
+        item = dict(row)
+        base = _first_value(item, _INDEX_FIELDS) or str(position)
+        counts[base] = counts.get(base, 0) + 1
+        item["index"] = base if counts[base] == 1 else f"{base}-{counts[base]}"
+        item["title"] = _first_value(item, _TITLE_FIELDS)
+        item["year"] = _first_value(item, _YEAR_FIELDS)
+        item["doi"] = _first_value(item, _DOI_FIELDS)
+        item["author"] = _first_value(item, _AUTHOR_FIELDS)
+        normalised.append(item)
+    return normalised
 
 
 def load_batch_config(path: Path) -> dict[str, object]:
@@ -90,6 +134,7 @@ def validate_batch_options(
     publisher_workers: int,
     publisher_delay: float,
     cache_ttl_days: float,
+    cookies_path: Path | str | None = None,
 ) -> Path:
     """Validate user-facing batch settings before any network work starts."""
     if not input_path:
@@ -101,6 +146,12 @@ def validate_batch_options(
         raise ValueError(f"input path is not a file: {path}")
     if path.suffix.lower() not in {".csv", ".json"}:
         raise ValueError("input file must be .csv or .json")
+    if cookies_path:
+        cookie_file = Path(cookies_path)
+        if not cookie_file.exists():
+            raise ValueError(f"cookie file not found: {cookie_file}")
+        if not cookie_file.is_file():
+            raise ValueError(f"cookie path is not a file: {cookie_file}")
     if timeout <= 0:
         raise ValueError("timeout must be greater than 0")
     if max_try <= 0:
@@ -167,6 +218,7 @@ def run_batch_download(
         publisher_workers=publisher_workers,
         publisher_delay=publisher_delay,
         cache_ttl_days=cache_ttl_days,
+        cookies_path=cookies_path,
     )
     args = SimpleNamespace(
         input=str(input_file), cookies=str(cookies_path) if cookies_path else "",
@@ -271,10 +323,13 @@ def run_batch_download(
                 raise RuntimeError("all candidates failed or PDF identity check failed")
             final = output / f"{index}_{clean_filename(title)}.pdf"
             final.parent.mkdir(parents=True, exist_ok=True)
-            if final.exists():
-                final.unlink()
-            shutil.move(str(result), str(final))
-            row.update(status="success", file=str(final))
+            from core.pdf_files import move_without_overwrite
+            published = move_without_overwrite(result, final)
+            try:
+                manifest_file = str(published.relative_to(output))
+            except ValueError:
+                manifest_file = str(published)
+            row.update(status="success", file=manifest_file)
         except Exception as exc:
             details = get_download_diagnostics()
             codes = {item.get("status_code") for item in details}
@@ -293,7 +348,7 @@ def run_batch_download(
                 shutil.rmtree(temp_dir, ignore_errors=True)
         return row
 
-    active = [raw for raw in load_items(Path(args.input))]
+    active = load_items(Path(args.input))
     emit(f"batch_progress done=0 total={len(active)} success=0 already_exists=0 failed=0")
     rows = []
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
@@ -317,7 +372,9 @@ def run_batch_download(
                 f"success={progress['success']} "
                 f"already_exists={progress['already_exists']} failed={progress['failed']}"
             )
-    cache_path.write_text(json.dumps(candidate_cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    cache_tmp = cache_path.with_suffix(cache_path.suffix + ".tmp")
+    cache_tmp.write_text(json.dumps(candidate_cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    cache_tmp.replace(cache_path)
     write_manifest(manifest_path, rows)
     review_rows = [row for row in rows if not row.get("doi")]
     with review_path.open("w", newline="", encoding="utf-8-sig") as handle:
@@ -334,6 +391,7 @@ def run_batch_download(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Resume-safe batch paper downloader")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", help="JSON batch configuration")
     parser.add_argument("--input", help="CSV or JSON paper list")
     parser.add_argument("--cookies")
@@ -351,6 +409,10 @@ def main() -> int:
     if config_args.config:
         config_path = Path(config_args.config)
         config = load_batch_config(config_path)
+        for key in ("input", "cookies", "output"):
+            value = config.get(key)
+            if value and not Path(str(value)).is_absolute():
+                config[key] = str(config_path.parent / str(value))
         parser.set_defaults(**config)
     args = parser.parse_args()
     try:
@@ -362,13 +424,17 @@ def main() -> int:
             publisher_workers=args.publisher_workers,
             publisher_delay=args.publisher_delay,
             cache_ttl_days=args.cache_ttl_days,
+            cookies_path=args.cookies,
         )
     except ValueError as exc:
         parser.error(str(exc))
-    return run_batch_download(args.input, cookies_path=args.cookies, output_dir=args.output,
-                              timeout=args.timeout, max_try=args.max_try, workers=args.workers,
-                              publisher_workers=args.publisher_workers, publisher_delay=args.publisher_delay,
-                              cache_ttl_days=args.cache_ttl_days)
+    try:
+        return run_batch_download(args.input, cookies_path=args.cookies, output_dir=args.output,
+                                  timeout=args.timeout, max_try=args.max_try, workers=args.workers,
+                                  publisher_workers=args.publisher_workers, publisher_delay=args.publisher_delay,
+                                  cache_ttl_days=args.cache_ttl_days)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

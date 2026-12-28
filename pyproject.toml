@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reference-downloader"
+dynamic = ["version"]
+description = "Reliable paper downloading from DOI, title, URL, and reference lists"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Reference Tool contributors" }]
+keywords = ["papers", "pdf", "doi", "ieee", "reference-manager"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+  "requests>=2.28",
+  "pypdf>=3.0",
+  "pdfplumber>=0.7",
+  "tqdm>=4.64",
+  "python-docx>=0.8",
+  "fonttools>=4.0",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+]
+build = [
+  "build>=1.2",
+  "PyInstaller>=6.0",
+]
+
+[project.scripts]
+paper-download = "download_paper:main"
+reference-batch = "batch_download:main"
+reference-check-cookie = "check_cookie:main"
+reference-tool = "reference_tool:main"
+reference-tool-gui = "reference_tool_gui:main"
+reference-docx = "run_docx_refs:main"
+
+[tool.setuptools]
+package-dir = { "" = "." }
+py-modules = [
+  "batch_download",
+  "check_cookie",
+  "download_paper",
+  "reference_tool",
+  "reference_tool_gui",
+  "run_docx_refs",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "src*", "site_handlers*", "gui*"]
+exclude = ["tests*", "archive*", "build*", "dist*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "core.version.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

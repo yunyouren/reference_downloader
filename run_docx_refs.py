@@ -17,6 +17,7 @@ from pathlib import Path
 from docx import Document
 
 from core.verify import VerifyWeights
+from core.version import __version__
 from src.models import PipelineConfig
 from src.parsers import split_references
 from src.downloader import load_config_file, run_pipeline_from_refs
@@ -32,6 +33,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Extract references from .docx and download where possible."
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", help="JSON config file path")
     parser.add_argument("--input", "-i", required=False, help="Input .docx file path")
     parser.add_argument("--output", "-o", default="references_output", help="Output directory")

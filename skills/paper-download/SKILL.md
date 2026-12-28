@@ -11,6 +11,8 @@ description: 论文下载工具。一个 Skill 覆盖 DOI、标题、URL、PDF/D
 
 在仓库根目录运行命令。优先使用以下入口：
 
+如果用户从 GitHub 克隆项目，先运行 `pip install .`。开发测试环境使用 `pip install -e ".[test]"`。未安装项目时，也可以直接运行下表中的 Python 脚本。
+
 | 任务 | 入口 |
 |---|---|
 | DOI、标题或 URL 下载单篇论文 | `download_paper.py` |
@@ -34,6 +36,7 @@ python check_cookie.py --cookies cookies/ieee.json `
 ```
 
 退出码为 0 才表示测试 DOI 成功取得可解析 PDF。测试失败时保留诊断信息，降低出版社并发，并检查浏览器登录状态。
+需要人工阅读时可以加 `--format text`。默认 JSON 输出适合 GUI、脚本和日志汇总。检查结果会区分 Cookie 文件不存在、条目过期、返回登录页、权限拒绝、限流和非 PDF 响应，且不会输出 Cookie 名称或值。
 
 ## 单篇下载
 
@@ -48,6 +51,7 @@ python download_paper.py --url "https://example.org/paper.pdf" --output outputs/
 ## CSV/JSON 批量下载
 
 CSV 至少包含 `title`，推荐包含 `index,year,title,doi,author`。JSON 可以是数组，也可以是 `{"papers": [...]}`。
+也支持常见中文表头，例如 `序号,年份,英文论文题目,DOI,作者`。缺少序号时按输入行生成，重复序号会自动加后缀，已有 PDF 不会被覆盖。
 
 ```powershell
 python batch_download.py --input papers.csv --cookies cookies/ieee.json `

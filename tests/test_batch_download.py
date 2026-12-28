@@ -18,6 +18,31 @@ def test_load_items_supports_csv_and_json(tmp_path: Path):
     assert batch_download.load_items(json_path)[0]["index"] == "2"
 
 
+def test_load_items_supports_chinese_headers_and_unique_fallback_indices(tmp_path: Path):
+    path = tmp_path / "papers.csv"
+    path.write_text(
+        "序号,年份,英文论文题目,DOI,作者\n,2024,First,10.1000/first,Smith\n,2025,Second,10.1000/second,Jones\n",
+        encoding="utf-8",
+    )
+    rows = batch_download.load_items(path)
+    assert [row["index"] for row in rows] == ["1", "2"]
+    assert [row["title"] for row in rows] == ["First", "Second"]
+    assert rows[0]["year"] == "2024"
+    assert rows[0]["doi"] == "10.1000/first"
+    assert rows[0]["author"] == "Smith"
+
+
+def test_load_items_rejects_rows_without_title(tmp_path: Path):
+    path = tmp_path / "papers.json"
+    path.write_text(json.dumps([{"index": 1}]), encoding="utf-8")
+    try:
+        batch_download.load_items(path)
+    except ValueError as exc:
+        assert "missing a title" in str(exc)
+    else:
+        raise AssertionError("missing title was accepted")
+
+
 def test_batch_download_writes_manifest_and_resumes(tmp_path: Path, monkeypatch):
     input_path = tmp_path / "papers.csv"
     input_path.write_text("index,year,title\n1,2024,Test Paper\n", encoding="utf-8")
@@ -80,6 +105,28 @@ def test_batch_config_is_validated_and_can_supply_input(tmp_path: Path):
     ) == input_path
 
 
+def test_batch_config_relative_paths_are_based_on_config_directory(tmp_path: Path):
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    input_path = config_dir / "papers.csv"
+    input_path.write_text("title\nConfigured\n", encoding="utf-8")
+    cookie_path = config_dir / "cookies.json"
+    cookie_path.write_text("[]", encoding="utf-8")
+    config_path = config_dir / "batch.json"
+    config_path.write_text(
+        json.dumps({"input": "papers.csv", "cookies": "cookies.json", "output": "out"}),
+        encoding="utf-8",
+    )
+    config = batch_download.load_batch_config(config_path)
+    for key in ("input", "cookies", "output"):
+        value = config.get(key)
+        if value and not Path(str(value)).is_absolute():
+            config[key] = str(config_path.parent / str(value))
+    assert Path(config["input"]) == input_path
+    assert Path(config["cookies"]) == cookie_path
+    assert Path(config["output"]) == config_dir / "out"
+
+
 def test_batch_progress_and_temp_directory_cleanup(tmp_path: Path, monkeypatch):
     input_path = tmp_path / "papers.csv"
     input_path.write_text("index,title\n1,Test\n", encoding="utf-8")
@@ -99,6 +146,30 @@ def test_batch_progress_and_temp_directory_cleanup(tmp_path: Path, monkeypatch):
     ) == 0
     assert any(message.startswith("batch_progress done=1 total=1") for message in messages)
     assert not (output / ".tmp").exists()
+
+
+def test_batch_does_not_overwrite_existing_pdf_and_writes_relative_manifest_path(tmp_path: Path, monkeypatch):
+    input_path = tmp_path / "papers.csv"
+    input_path.write_text("index,title\n1,Same title\n", encoding="utf-8")
+    output = tmp_path / "output"
+    output.mkdir()
+    existing = output / "1_Same title.pdf"
+    existing.write_bytes(b"old")
+
+    monkeypatch.setattr(batch_download, "resolve_title", lambda *args, **kwargs: ["https://example.test/paper.pdf"])
+
+    def fake_download(session, candidates, output_dir, timeout, max_try, **kwargs):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        path = output_dir / "paper.pdf"
+        path.write_bytes(b"new")
+        return path
+
+    monkeypatch.setattr(batch_download, "download_paper", fake_download)
+    assert batch_download.run_batch_download(input_path, output_dir=output, workers=1) == 0
+    rows = list(csv.DictReader((output / "download_manifest.csv").open(encoding="utf-8-sig")))
+    assert existing.read_bytes() == b"old"
+    assert rows[0]["file"] == "1_Same title_2.pdf"
+    assert (output / rows[0]["file"]).read_bytes() == b"new"
 
 
 def test_gui_routes_csv_to_batch_entry(monkeypatch, tmp_path: Path):

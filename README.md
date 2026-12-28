@@ -31,6 +31,7 @@ python batch_download.py --input papers.csv --cookies cookies.txt --output outpu
 标题检索可以并发，出版社 PDF 下载默认限为一个并发，避免 IEEE 限流。
 结果写入 `download_manifest.csv`，检索结果写入 `candidate_cache.json`。
 没有 DOI 的条目会额外写入 `doi_review.csv`，其中的候选 DOI 需要人工确认后再回填到原始清单。
+清单支持常见中文表头，例如 `序号,年份,英文论文题目,DOI,作者`。缺少序号时按输入行生成，重复序号会自动加后缀，且已有 PDF 不会被覆盖。
 
 也可以使用配置文件运行：
 
@@ -48,7 +49,7 @@ python check_cookie.py --cookies cookies.txt `
   --doi 10.1109/TIE.2025.3603071
 ```
 
-退出码为 0 表示测试 DOI 成功取得可解析 PDF。联网测试产物集中放在 `.test_artifacts/`，不作为正式输出。
+退出码为 0 表示测试 DOI 成功取得可解析 PDF。默认输出 JSON，人工查看可以加 `--format text`。联网测试产物集中放在 `.test_artifacts/`，不作为正式输出。
 
 使用机构 Cookie 时，先在浏览器完成登录并导出 Cookie。下载、重试、Cookie 检查和人工复核完成前，保持浏览器登录状态和浏览器窗口打开。浏览器关闭或登录态失效后，Cookie 文件仍在磁盘上也可能无法继续访问付费全文。
 
@@ -112,8 +113,26 @@ python -m pytest tests -q
 ### 安装依赖
 
 ```bash
+# GitHub 用户推荐直接安装项目，命令行入口会加入当前 Python 环境
+pip install .
+
+# 开发和回归测试
+pip install -e ".[test]"
+
+# 只安装运行依赖也可以继续使用仓库脚本
 pip install -r requirements.txt
 ```
+
+安装后可以直接使用这些命令，不必记住脚本文件名：
+
+```bash
+paper-download --help
+reference-batch --help
+reference-check-cookie --help
+reference-tool-gui
+```
+
+配置文件中的相对路径以配置文件所在目录为基准。命令行参数仍以当前终端目录为基准，且会覆盖同名配置项。
 
 构建 Windows 可执行文件时再安装构建依赖：
 
@@ -265,7 +284,7 @@ python -m pytest tests/ -v
 python -m pytest tests/ -q --cov=src --cov-report=term-missing
 ```
 
-当前验证：338 passed。联网下载仍取决于 Cookie 有效期、机构权限和出版社限流策略。
+项目包含离线回归测试和 GitHub Actions。联网下载仍取决于 Cookie 有效期、机构权限和出版社限流策略，CI 不使用真实 Cookie。
 
 ### 添加新 DOI 模板
 
