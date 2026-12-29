@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--port must be between 1 and 65535")
 
     def progress(message: str) -> None:
-        print(f"[browser] {message}", flush=True)
+        print(f"[browser] {message}", file=sys.stderr, flush=True)
 
     try:
         result = extract_browser_cookies(
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             navigate=not args.no_navigate,
             progress_callback=progress,
         )
-    except BrowserBridgeError as exc:
+    except (BrowserBridgeError, OSError) as exc:
         print(f"浏览器 Cookie 提取失败：{exc}", file=sys.stderr)
         print("请保持浏览器窗口和 IEEE 登录页面打开，完成登录后再试。", file=sys.stderr)
         return 1
@@ -103,5 +103,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-\n

@@ -22,6 +22,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
@@ -240,9 +241,7 @@ class CdpClient:
                 if response.get("id") != request_id:
                     continue
                 if response.get("error"):
-                    error = response.get("error")
-                    message = error.get("message") if isinstance(error, dict) else "CDP command failed"
-                    raise BrowserBridgeError(f"浏览器调试命令失败：{method}（{message}）")
+                    raise BrowserBridgeError(f"浏览器调试命令失败：{method}")
                 result = response.get("result", {})
                 return result if isinstance(result, dict) else {}
         except BrowserBridgeError:
@@ -298,9 +297,15 @@ def _find_page_target(port: int, *, timeout: float = 1.0) -> dict[str, Any] | No
         targets = _page_targets(port, timeout=timeout)
     except BrowserBridgeError:
         return None
-    for target in targets:
-        if isinstance(target.get("webSocketDebuggerUrl"), str):
-            return target
+    usable = [t for t in targets if isinstance(t.get("webSocketDebuggerUrl"), str)]
+    for target in usable:
+        try:
+            if urlsplit(str(target.get("url") or "")).hostname == "ieeexplore.ieee.org":
+                return target
+        except ValueError:
+            continue
+    if usable:
+        return usable[0]
     return None
 
 
@@ -431,18 +436,17 @@ def _is_authenticated(
     cookie_changed: bool = False,
     page_changed: bool = False,
 ) -> bool:
+    # Page markers are login evidence only, never proof of full-text access.
+    try:
+        url = urlsplit(str(snapshot.get("href") or ""))
+    except ValueError:
+        return False
+    if url.scheme != "https" or url.hostname != "ieeexplore.ieee.org":
+        return False
+    if cookie_count < max(1, int(min_cookies)) or _is_login_page(snapshot):
+        return False
     body = str(snapshot.get("body") or "").lower()
-    if any(marker in body for marker in ("sign out", "log out", "logout", "退出登录", "my xplore")):
-        return True
-    # A fresh IEEE home page can contain anonymous analytics/session cookies.
-    # Require an observed page or Cookie change before accepting those cookies
-    # as evidence of a newly completed login.  Existing sessions with a clear
-    # account marker are accepted immediately.
-    return (
-        not _is_login_page(snapshot)
-        and cookie_count >= max(1, int(min_cookies))
-        and (cookie_changed or page_changed)
-    )
+    return any(marker in body for marker in ("sign out", "log out", "logout", "退出登录"))
 
 
 def _cookie_signature(cookies: Iterable[dict[str, Any]]) -> str:
@@ -503,13 +507,14 @@ class BrowserCookieBridge:
         self.site = site
         self.config = SITE_CONFIGS[site]
         self.browser = browser
-        self.profile_dir = Path(profile_dir).expanduser() if profile_dir else default_profile_dir(site, browser)
+        self.profile_dir = (Path(profile_dir).expanduser() if profile_dir else default_profile_dir(site, browser)).resolve()
         self.port = int(port) if port else None
         self.startup_timeout = float(startup_timeout)
         self.login_timeout = float(login_timeout)
         self.poll_interval = max(0.2, float(poll_interval))
         self.min_cookies = max(1, int(min_cookies))
-        self.state_file = Path(state_file).expanduser() if state_file else _default_state_dir() / f"{site}.json"
+        profile_key = hashlib.sha256(str(self.profile_dir).encode()).hexdigest()[:16]
+        self.state_file = Path(state_file).expanduser() if state_file else _default_state_dir() / f"{site}-{browser}-{profile_key}.json"
         self.progress_callback = progress_callback or (lambda _message: None)
         self.connection_factory = connection_factory
         self.session: BrowserSession | None = None
@@ -544,7 +549,13 @@ class BrowserCookieBridge:
         state = _load_state(self.state_file)
         candidate_ports = [self.port] if self.port else []
         saved_port = state.get("port")
-        if not candidate_ports and isinstance(saved_port, int) and 0 < saved_port < 65536:
+        saved_profile = state.get("profile_dir")
+        matching_state = (
+            isinstance(saved_profile, str)
+            and Path(saved_profile).expanduser().resolve() == self.profile_dir
+            and (self.browser == "auto" or state.get("browser") == self.browser)
+        )
+        if not candidate_ports and matching_state and isinstance(saved_port, int) and 0 < saved_port < 65536:
             candidate_ports.append(saved_port)
         for candidate in candidate_ports:
             existing = self._connect_existing(candidate)
@@ -553,6 +564,9 @@ class BrowserCookieBridge:
                 self.port = candidate
                 self._progress("已连接到现有专用浏览器会话。")
                 break
+
+        if self.port and self.session is None:
+            raise BrowserBridgeError("指定端口没有可用浏览器，请确认远程调试会话仍在运行。")
 
         if self.session is None:
             browser_name, browser_path = find_browser(self.browser)
@@ -613,6 +627,23 @@ class BrowserCookieBridge:
         self.client.call("Network.enable")
         return self.session
 
+    def _refresh_page_target(self) -> None:
+        """Follow a new IEEE tab and reconnect after a target disappears."""
+        assert self.session is not None
+        target = _find_page_target(self.session.port)
+        if not target:
+            raise BrowserBridgeError("正在等待浏览器网页标签页。")
+        ws_url = str(target.get("webSocketDebuggerUrl") or "")
+        if self.client is not None and ws_url == self.session.ws_url:
+            return
+        self.close_connection()
+        self.session.ws_url = ws_url
+        self.session.target_id = str(target.get("id") or "")
+        self.client = CdpClient(ws_url, connection_factory=self.connection_factory)
+        self.client.call("Page.enable")
+        self.client.call("Runtime.enable")
+        self.client.call("Network.enable")
+
     def _navigate_to_login(self) -> None:
         assert self.client is not None
         self.client.call("Page.navigate", {"url": self.config.login_url})
@@ -624,8 +655,15 @@ class BrowserCookieBridge:
         baseline_signature: str | None = None
         baseline_href = ""
         while time.monotonic() < deadline:
-            snapshot = _page_snapshot(self.client)
-            cookies_result = self.client.call("Network.getAllCookies")
+            try:
+                self._refresh_page_target()
+                assert self.client is not None
+                snapshot = _page_snapshot(self.client)
+                cookies_result = self.client.call("Network.getAllCookies")
+            except BrowserBridgeError:
+                self.close_connection()
+                time.sleep(self.poll_interval)
+                continue
             raw_cookies = cookies_result.get("cookies", [])
             if not isinstance(raw_cookies, list):
                 raw_cookies = []
@@ -643,7 +681,7 @@ class BrowserCookieBridge:
                 cookie_changed=current_signature != baseline_signature,
                 page_changed=current_href != baseline_href,
             ):
-                self._progress("已检测到 IEEE 登录状态。")
+                self._progress("已检测到 IEEE 登录迹象，全文访问权限仍需运行 Cookie 检查确认。")
                 return snapshot, site_cookies
             if _is_login_page(snapshot):
                 status = "请在打开的浏览器中完成 IEEE 登录，登录成功前不要关闭窗口。"
@@ -667,6 +705,8 @@ class BrowserCookieBridge:
         summary = write_cookie_export(output_path, cookies)
         summary.update(
             {
+                "login_evidence": "page_marker",
+                "full_text_access": "not_checked",
                 "site": self.site,
                 "browser_port": self.session.port if self.session else None,
                 "profile_dir": str(self.profile_dir),
@@ -729,5 +769,3 @@ def extract_browser_cookies(
         return bridge.export(output_path, navigate=navigate)
     finally:
         bridge.close_connection()
-
-\n

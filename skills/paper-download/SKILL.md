@@ -93,3 +93,8 @@ GUI 对 PDF、DOCX、CSV 和 JSON 使用同一套底层下载逻辑。GUI 适合
 3. 检查 `doi_review.csv`，不要把候选 DOI 自动当作已确认 DOI。
 4. 对付费全文再次确认 Cookie 有效性和浏览器登录状态。
 5. 不提交 Cookie、PDF、临时目录和下载结果。
+
+
+浏览器桥接检测到的登录迹象不代表全文权限已验证，结果 `full_text_access=not_checked`。
+导出后先运行 `check_cookie.py`，对你有权限的论文验证。检测不到明确登录标记时不会覆盖已有 Cookie。
+GUI 未选择文件时默认保存到用户目录 `.reference_downloader/cookies/ieee.json`，并保持浏览器打开。

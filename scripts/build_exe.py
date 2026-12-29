@@ -22,7 +22,6 @@ BUILD_DIR = ROOT_DIR / "build"
 # 需要包含的数据文件
 DATA_FILES = [
     ("LICENSE", "."),
-    ("domain_cookies.json", "."),
     ("config/reference_tool.config.example.json", "."),
     ("README.md", "."),
     ("docs/cookies_setup_guide.md", "."),
@@ -275,7 +274,6 @@ def create_release_package():
     # 复制配置文件
     config_files = [
         "LICENSE",
-        "domain_cookies.json",
         "config/reference_tool.config.example.json",
         "config/batch_download.config.example.json",
         "config/domain_cookies.example.json",

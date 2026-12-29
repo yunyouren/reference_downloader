@@ -192,9 +192,121 @@ def test_login_state_detection(snapshot: dict, expected_login: bool, expected_au
     assert _is_authenticated(snapshot, cookie_count=1, min_cookies=1) is expected_authenticated
 
 
-def test_login_state_accepts_cookie_or_page_change_after_login() -> None:
+def test_login_state_rejects_cookie_or_page_change_without_login_marker() -> None:
     snapshot = {"href": "https://ieeexplore.ieee.org/Xplore/home.jsp", "title": "IEEE", "body": ""}
-    assert _is_authenticated(snapshot, cookie_count=1, min_cookies=1, cookie_changed=True)
-    assert _is_authenticated(snapshot, cookie_count=1, min_cookies=1, page_changed=True)
+    assert not _is_authenticated(snapshot, cookie_count=1, min_cookies=1, cookie_changed=True)
+    assert not _is_authenticated(snapshot, cookie_count=1, min_cookies=1, page_changed=True)
 
-\n
+
+@pytest.mark.parametrize("href,body,count", [
+    ("https://example.org", "Sign out", 1),
+    ("https://ieeexplore.ieee.org.evil.test", "Sign out", 1),
+    ("http://ieeexplore.ieee.org", "Sign out", 1),
+    ("https://ieeexplore.ieee.org", "My Xplore Sign In", 1),
+    ("https://ieeexplore.ieee.org", "Sign out", 0),
+])
+def test_login_rejects_anonymous_or_untrusted_pages(href, body, count):
+    assert not _is_authenticated({"href": href, "body": body}, cookie_count=count,
+                                 min_cookies=1, cookie_changed=True, page_changed=True)
+
+
+def test_session_state_is_scoped_to_profile_and_browser(tmp_path):
+    a = BrowserCookieBridge(profile_dir=tmp_path / "a", browser="edge")
+    b = BrowserCookieBridge(profile_dir=tmp_path / "b", browser="edge")
+    c = BrowserCookieBridge(profile_dir=tmp_path / "a", browser="chrome")
+    assert len({a.state_file, b.state_file, c.state_file}) == 3
+
+
+def test_target_discovery_prefers_ieee(monkeypatch):
+    from core.browser_cookies import _find_page_target
+    monkeypatch.setattr("core.browser_cookies._page_targets", lambda *_a, **_kw: [
+        {"url": "https://example.org", "webSocketDebuggerUrl": "ws://other"},
+        {"url": "https://ieeexplore.ieee.org/", "webSocketDebuggerUrl": "ws://ieee"},
+    ])
+    assert _find_page_target(9222)["webSocketDebuggerUrl"] == "ws://ieee"
+
+
+def test_refresh_reconnects_to_new_tab(tmp_path, monkeypatch):
+    from core.browser_cookies import BrowserSession
+    calls = []
+    class Client:
+        def __init__(self, url, **kwargs): calls.append(url)
+        def call(self, method): return {}
+        def close(self): calls.append("closed")
+    bridge = BrowserCookieBridge(profile_dir=tmp_path)
+    bridge.session = BrowserSession(9222, "ws://old", None, tmp_path)
+    bridge.client = Client("ws://old")
+    monkeypatch.setattr("core.browser_cookies.CdpClient", Client)
+    monkeypatch.setattr("core.browser_cookies._find_page_target", lambda _: {
+        "id": "new", "webSocketDebuggerUrl": "ws://new"})
+    bridge._refresh_page_target()
+    assert calls == ["ws://old", "closed", "ws://new"]
+    assert bridge.session.target_id == "new"
+
+
+def test_failed_login_preserves_existing_cookie_file(tmp_path, monkeypatch):
+    path = tmp_path / "ieee.json"
+    path.write_text("original", encoding="utf-8")
+    bridge = BrowserCookieBridge(profile_dir=tmp_path)
+    bridge.client = object()
+    monkeypatch.setattr(bridge, "open", lambda: None)
+    def fail(): raise BrowserBridgeError("login not confirmed")
+    monkeypatch.setattr(bridge, "wait_for_login", fail)
+    with pytest.raises(BrowserBridgeError): bridge.export(path, navigate=False)
+    assert path.read_text(encoding="utf-8") == "original"
+
+
+def test_gui_default_cookie_path_survives_frozen_resource_directory(monkeypatch, tmp_path):
+    from reference_tool_gui import browser_cookie_output_path
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert browser_cookie_output_path("") == tmp_path / ".reference_downloader/cookies/ieee.json"
+    assert browser_cookie_output_path(str(tmp_path / "chosen.json")) == tmp_path / "chosen.json"
+
+
+
+def test_release_never_includes_private_domain_config():
+    import runpy
+    build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/build_exe.py"))
+    assert all(source != "domain_cookies.json" for source, _ in build["DATA_FILES"])
+
+
+def test_cli_json_progress_stays_on_stderr(monkeypatch, capsys, tmp_path):
+    import browser_cookie_bridge as cli
+    def extract(*args, **kwargs):
+        kwargs["progress_callback"]("synthetic progress")
+        return {"cookie_count": 1, "full_text_access": "not_checked"}
+    monkeypatch.setattr(cli, "extract_browser_cookies", extract)
+    assert cli.main(["--output", str(tmp_path / "cookies.json"), "--format", "json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["full_text_access"] == "not_checked"
+    assert "synthetic progress" in captured.err
+
+
+@pytest.mark.parametrize("browser,profile", [("chrome", "expected"), ("edge", "other")])
+def test_open_rejects_saved_state_for_another_browser_or_profile(tmp_path, monkeypatch, browser, profile):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"port": 9222, "browser": browser,
+                                 "profile_dir": str(tmp_path / profile)}), encoding="utf-8")
+    bridge = BrowserCookieBridge(browser="edge", profile_dir=tmp_path / "expected", state_file=state)
+    monkeypatch.setattr(bridge, "_connect_existing", lambda _: pytest.fail("wrong state reused"))
+    def stop(_): raise BrowserBridgeError("launch requested")
+    monkeypatch.setattr("core.browser_cookies.find_browser", stop)
+    with pytest.raises(BrowserBridgeError, match="launch requested"):
+        bridge.open()
+
+
+def test_explicit_dead_port_fails_without_launching_browser(tmp_path, monkeypatch):
+    bridge = BrowserCookieBridge(port=9222, profile_dir=tmp_path)
+    monkeypatch.setattr(bridge, "_connect_existing", lambda _: None)
+    monkeypatch.setattr("core.browser_cookies.find_browser", lambda _: pytest.fail("unexpected launch"))
+    with pytest.raises(BrowserBridgeError): bridge.open()
+
+
+def test_tracked_python_sources_are_parseable():
+    import ast
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    files = subprocess.check_output(["git", "ls-files", "-z", "*.py"], cwd=root).decode().split("\0")
+    for name in filter(None, files):
+        path = root / name
+        if path.exists(): ast.parse(path.read_bytes(), filename=name)

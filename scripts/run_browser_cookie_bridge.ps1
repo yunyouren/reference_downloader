@@ -41,4 +41,3 @@ if (Test-Path $source) {
 $exitCode = $LASTEXITCODE
 Pop-Location
 exit $exitCode
-\n

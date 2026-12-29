@@ -29,6 +29,13 @@ from src.models import ReferenceItem, PipelineConfig
 from core.runtime import RunCancelled
 from core.browser_cookies import extract_browser_cookies
 
+def browser_cookie_output_path(raw: str) -> Path:
+    """Use persistent user storage by default, including frozen executables."""
+    if not raw.strip():
+        return Path.home() / ".reference_downloader" / "cookies" / "ieee.json"
+    return Path(raw).expanduser().resolve()
+
+
 STATUS_ORDER = ["downloaded_pdf", "needs_review", "saved_landing_url", "failed", "not_attempted"]
 
 I18N = {
@@ -895,11 +902,7 @@ class ReferenceToolGUI:
     def _start_browser_cookie_bridge(self) -> None:
         if self._cookie_thread is not None and self._cookie_thread.is_alive():
             return
-        raw_target = self.cookies_var.get().strip() or "cookies/ieee.json"
-        target = Path(raw_target).expanduser()
-        if not target.is_absolute():
-            target = (self.base_dir / target).resolve()
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target = browser_cookie_output_path(self.cookies_var.get())
         self.browser_cookie_btn.state(["disabled"])
         self._append_log(
             "[cookie] 正在打开专用 Chrome/Edge 浏览器。请完成 IEEE 登录，并保持浏览器窗口和登录状态打开。\n"

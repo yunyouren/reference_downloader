@@ -335,3 +335,15 @@ def lookup_example_pdf_urls_by_title(
 ## 许可证
 
 MIT License
+
+
+### 浏览器登录与权限验证的区别
+
+浏览器桥接只在 HTTPS IEEE Xplore 页面出现明确退出登录标记且存在 IEEE Cookie 时导出。
+匿名菜单、页面跳转或 Cookie 变化不会单独触发成功。结果中的 `full_text_access` 为 `not_checked`，
+导出后仍需使用 `check_cookie.py` 对你有权限的测试论文检查全文访问。
+登录超时不会覆盖已有 Cookie。部分机构登录界面没有明确标记时可能无法自动识别，可以继续使用浏览器扩展手动导出。
+
+GUI 未指定 Cookie 文件时保存到用户目录的 `.reference_downloader/cookies/ieee.json`。
+显式指定的相对路径按当前工作目录解析。浏览器会话按浏览器选项和 profile 隔离，登录完成前后均应保持窗口打开。
+发布构建只包含示例配置，不自动携带本地 `domain_cookies.json`。

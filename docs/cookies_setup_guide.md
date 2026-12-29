@@ -188,3 +188,8 @@ A: 在浏览器中访问期刊的一篇文章，检查是否能下载PDF。如�
 
 生成时间：2026-03-11
 基于文件：`references_output/download_log.csv`
+
+
+浏览器桥接检测到的登录迹象不代表全文权限已验证，结果 `full_text_access=not_checked`。
+导出后先运行 `check_cookie.py`，对你有权限的论文验证。检测不到明确登录标记时不会覆盖已有 Cookie。
+GUI 未选择文件时默认保存到用户目录 `.reference_downloader/cookies/ieee.json`，并保持浏览器打开。
