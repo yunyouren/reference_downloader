@@ -98,3 +98,7 @@ GUI 对 PDF、DOCX、CSV 和 JSON 使用同一套底层下载逻辑。GUI 适合
 浏览器桥接检测到的登录迹象不代表全文权限已验证，结果 `full_text_access=not_checked`。
 导出后先运行 `check_cookie.py`，对你有权限的论文验证。检测不到明确登录标记时不会覆盖已有 Cookie。
 GUI 未选择文件时默认保存到用户目录 `.reference_downloader/cookies/ieee.json`，并保持浏览器打开。
+
+### GUI 协作入口
+
+Windows 源码用户可先运行 `Setup.cmd`，再运行 `Start GUI.cmd`。GUI 支持粘贴标题清单、PDF、CSV 和 JSON，DOCX 继续使用命令行入口。粘贴文本也可通过 `core.paper_list.parse_paper_list` 离线转成批量 JSON。请在下载、重试与检查完成前保持登录浏览器打开。

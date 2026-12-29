@@ -26,6 +26,7 @@ from src.lookup import guess_title_query, parse_first_author_surname, parse_ref_
 from src.downloader import load_config_file, run_pipeline
 from batch_download import run_batch_download
 from src.models import ReferenceItem, PipelineConfig
+from core.paper_list import parse_paper_list
 from core.runtime import RunCancelled
 from core.browser_cookies import extract_browser_cookies
 
@@ -42,7 +43,7 @@ I18N = {
     "zh": {
         "title": "参考文献工具 GUI",
         "language": "语言",
-        "input": "输入 PDF",
+        "input": "论文 PDF / CSV / JSON 清单",
         "output": "输出目录",
         "config": "配置文件",
         "cookies": "登录凭据文件",
@@ -114,7 +115,7 @@ I18N = {
     "en": {
         "title": "Reference Tool GUI",
         "language": "Language",
-        "input": "Input PDF",
+        "input": "Paper PDF / CSV / JSON list",
         "output": "Output Dir",
         "config": "Config",
         "cookies": "Cookies",
@@ -607,6 +608,10 @@ class ReferenceToolGUI:
         self._refresh_help_text()
 
     def _refresh_static_texts(self) -> None:
+        if hasattr(self, "advanced_button"):
+            zh = self.lang_var.get() == "zh"
+            self.advanced_button.configure(text=("收起高级设置" if self.advanced_visible else "高级设置与帮助") if zh else ("Hide advanced" if self.advanced_visible else "Advanced and help"))
+            self.paste_button.configure(text="粘贴论文清单" if zh else "Paste paper list")
         self.root.title(self._tr("title"))
         if hasattr(self, "lang_label"):
             self.lang_label.configure(text=self._tr("language"))
@@ -710,7 +715,8 @@ class ReferenceToolGUI:
 
     def _build_ui(self) -> None:
         self.root.title(self._tr("title"))
-        self.root.geometry("1280x820")
+        self.root.geometry("1100x760")
+        self.root.minsize(900, 620)
         frame = ttk.Frame(self.root, padding=10)
         frame.pack(fill=tk.BOTH, expand=True)
 
@@ -724,18 +730,24 @@ class ReferenceToolGUI:
         self.lang_var.trace_add("write", self._on_lang_change)
 
         top = ttk.Frame(frame)
-        top.pack(fill=tk.BOTH, expand=False)
+        top.pack(fill=tk.BOTH, expand=True)
 
         left = ttk.Frame(top)
         left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.help_frame = ttk.LabelFrame(top, text=self._tr("parameter_help"))
-        self.help_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
+        # Help is available with the advanced settings.
 
         self.help_text = ScrolledText(self.help_frame, width=44, height=26, wrap=tk.WORD)
         self.help_text.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
         self._refresh_help_text()
 
+        self.advanced_visible = False
+        self.advanced_button = ttk.Button(lang_row, command=self._toggle_advanced)
+        self.advanced_button.pack(side=tk.RIGHT)
+        self.paste_button = ttk.Button(lang_row, command=self._paste_papers)
+        self.paste_button.pack(side=tk.RIGHT, padx=8)
         settings = ttk.Frame(left)
+        self.settings_frame = settings
         settings.pack(fill=tk.X)
         self.lbl_input = ttk.Label(settings, text=self._tr("input"))
         self.lbl_input.grid(row=0, column=0, sticky="w")
@@ -768,7 +780,9 @@ class ReferenceToolGUI:
         self.btn_edit_map.pack(side=tk.LEFT, padx=(4, 0))
         settings.grid_columnconfigure(1, weight=1)
 
-        row2 = ttk.Frame(left)
+        advanced = ttk.Frame(left)
+        self.advanced_frame = advanced
+        row2 = ttk.Frame(advanced)
         row2.pack(fill=tk.X, pady=(8, 0))
         self.lbl_workers = ttk.Label(row2, text=self._tr("workers"))
         self.lbl_workers.pack(side=tk.LEFT)
@@ -786,7 +800,7 @@ class ReferenceToolGUI:
         self.lbl_verify_threshold.pack(side=tk.LEFT)
         ttk.Entry(row2, textvariable=self.verify_threshold_var, width=8).pack(side=tk.LEFT, padx=(4, 10))
 
-        row3 = ttk.Frame(left)
+        row3 = ttk.Frame(advanced)
         row3.pack(fill=tk.X, pady=(6, 0))
         self.lbl_pdf_parser = ttk.Label(row3, text=self._tr("pdf_parser"))
         self.lbl_pdf_parser.pack(side=tk.LEFT)
@@ -811,7 +825,7 @@ class ReferenceToolGUI:
         self.chk_neurips_proceedings = ttk.Checkbutton(row3, text=self._tr("neurips_proceedings"), variable=self.neurips_proceedings_var)
         self.chk_neurips_proceedings.pack(side=tk.LEFT, padx=(4, 10))
 
-        row4 = ttk.Frame(left)
+        row4 = ttk.Frame(advanced)
         row4.pack(fill=tk.X, pady=(6, 0))
         self.chk_verify_rename = ttk.Checkbutton(row4, text=self._tr("verify_rename"), variable=self.verify_rename_var)
         self.chk_verify_rename.pack(side=tk.LEFT, padx=(0, 10))
@@ -836,27 +850,35 @@ class ReferenceToolGUI:
         self.stop_btn = ttk.Button(actions, text=self._tr("stop"), command=self._stop)
         self.stop_btn.pack(side=tk.LEFT, padx=(0, 6))
         self.stop_btn.state(["disabled"])
-        self.load_btn = ttk.Button(actions, text=self._tr("load"), command=self._load_config)
+        extra_actions = ttk.Frame(advanced)
+        extra_actions.pack(fill=tk.X, pady=8)
+        self.load_btn = ttk.Button(extra_actions, text=self._tr("load"), command=self._load_config)
         self.load_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.save_btn = ttk.Button(actions, text=self._tr("save"), command=self._save_config)
+        self.save_btn = ttk.Button(extra_actions, text=self._tr("save"), command=self._save_config)
         self.save_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.speed_btn = ttk.Button(actions, text=self._tr("preset_speed"), command=self._apply_speed_preset)
+        self.speed_btn = ttk.Button(extra_actions, text=self._tr("preset_speed"), command=self._apply_speed_preset)
         self.speed_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.qos_btn = ttk.Button(actions, text=self._tr("preset_qos"), command=self._apply_recommended_preset)
+        self.qos_btn = ttk.Button(extra_actions, text=self._tr("preset_qos"), command=self._apply_recommended_preset)
         self.qos_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.edit_generic_sites_btn = ttk.Button(actions, text=self._tr("edit_generic_sites"), command=self._edit_generic_download_sites)
+        self.edit_generic_sites_btn = ttk.Button(extra_actions, text=self._tr("edit_generic_sites"), command=self._edit_generic_download_sites)
         self.edit_generic_sites_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.rename_only_btn = ttk.Button(actions, text=self._tr("rename_only"), command=self._rename_only)
+        self.rename_only_btn = ttk.Button(extra_actions, text=self._tr("rename_only"), command=self._rename_only)
         self.rename_only_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.refresh_btn = ttk.Button(actions, text=self._tr("refresh"), command=self._refresh_summary)
+        self.refresh_btn = ttk.Button(extra_actions, text=self._tr("refresh"), command=self._refresh_summary)
         self.refresh_btn.pack(side=tk.LEFT, padx=(0, 6))
         self.open_output_btn = ttk.Button(actions, text=self._tr("open_output"), command=self._open_output)
         self.open_output_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.cookies_suggestion_btn = ttk.Button(actions, text=self._tr("view_cookies_suggestion"), command=self._view_cookies_suggestion)
+        self.cookies_suggestion_btn = ttk.Button(extra_actions, text=self._tr("view_cookies_suggestion"), command=self._view_cookies_suggestion)
         self.cookies_suggestion_btn.pack(side=tk.LEFT, padx=(0, 6))
         self.browser_cookie_btn = ttk.Button(actions, text=self._tr("browser_cookie"), command=self._start_browser_cookie_bridge)
         self.browser_cookie_btn.pack(side=tk.LEFT, padx=(0, 6))
 
+        for widget in extra_actions.winfo_children():
+            widget.pack_forget()
+        for position, widget in enumerate(extra_actions.winfo_children()):
+            widget.grid(row=position // 4, column=position % 4, sticky="ew", padx=3, pady=3)
+        self.advanced_settings_widgets = [widget for widget in settings.winfo_children() if int(widget.grid_info().get("row", -1)) in {2, 4, 5}]
+        self.actions_frame = actions
         self.progress = ttk.Progressbar(left, mode="indeterminate")
         self.progress.pack(fill=tk.X, pady=(8, 0))
         ttk.Label(left, textvariable=self.batch_detail_var, anchor="w").pack(fill=tk.X, pady=(3, 0))
@@ -875,7 +897,58 @@ class ReferenceToolGUI:
         self.summary_text.configure(state=tk.DISABLED)
 
         ttk.Label(left, textvariable=self.status_var).pack(fill=tk.X, pady=(6, 0))
+        self._set_advanced(False)
+
+    def _set_advanced(self, visible: bool) -> None:
+        self.advanced_visible = visible
+        for widget in self.advanced_settings_widgets:
+            if visible:
+                widget.grid()
+            else:
+                widget.grid_remove()
+        if visible:
+            self.advanced_frame.pack(fill=tk.X, before=self.actions_frame)
+        else:
+            self.advanced_frame.pack_forget()
         self._refresh_static_texts()
+
+    def _toggle_advanced(self) -> None:
+        self._set_advanced(not self.advanced_visible)
+        if self.advanced_visible:
+            self.help_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
+        else:
+            self.help_frame.pack_forget()
+
+    def _paste_papers(self) -> None:
+        zh = self.lang_var.get() == "zh"
+        dialog = tk.Toplevel(self.root)
+        dialog.title("粘贴论文清单" if zh else "Paste paper list")
+        dialog.geometry("760x460")
+        dialog.transient(self.root)
+        ttk.Label(dialog, text=("每行一个标题，或从 Excel 粘贴序号、年份、英文论文题目。保存后点击运行。" if zh else "One title per line, or paste index, year and title columns from Excel. Save, then Run.")).pack(padx=12, pady=12)
+        editor = ScrolledText(dialog, wrap=tk.WORD)
+        editor.pack(fill=tk.BOTH, expand=True, padx=12)
+
+        def save() -> None:
+            try:
+                papers = parse_paper_list(editor.get("1.0", tk.END))
+            except ValueError as exc:
+                messagebox.showerror(self._tr("invalid"), str(exc), parent=dialog)
+                return
+            path = filedialog.asksaveasfilename(parent=dialog, defaultextension=".json", initialfile="papers.json", filetypes=[("JSON", "*.json")], confirmoverwrite=True)
+            if not path:
+                return
+            try:
+                atomic_write_text(Path(path), json.dumps(papers, ensure_ascii=False, indent=2))
+            except OSError as exc:
+                messagebox.showerror(self._tr("invalid"), str(exc), parent=dialog)
+                return
+            self.input_var.set(path)
+            self.status_var.set(f"{len(papers)} papers")
+            dialog.destroy()
+
+        ttk.Button(dialog, text="保存清单" if zh else "Save list", command=save).pack(pady=12)
+        editor.focus_set()
 
     def _pick_input(self) -> None:
         path = filedialog.askopenfilename(
@@ -1110,11 +1183,13 @@ class ReferenceToolGUI:
     def _collect_config(self) -> dict[str, Any]:
         input_path = Path(self.input_var.get().strip())
         if not input_path.exists():
-            raise ValueError("input pdf not found")
+            raise ValueError("请选择存在的 PDF、CSV 或 JSON 文件 / Select an existing PDF, CSV or JSON file")
         if not input_path.is_file():
             raise ValueError("input path is not a file")
         if input_path.stat().st_size <= 0:
-            raise ValueError("input pdf is empty")
+            raise ValueError("输入文件为空 / Input file is empty")
+        if input_path.suffix.lower() not in {".pdf", ".csv", ".json"}:
+            raise ValueError("GUI 支持 PDF、CSV 和 JSON。DOCX 请使用 AI Skill 或 reference-docx。")
         threshold = float(self.verify_threshold_var.get())
         if threshold < 0.0 or threshold > 1.0:
             raise ValueError("verify threshold must be in [0,1]")

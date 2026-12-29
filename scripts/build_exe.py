@@ -319,7 +319,8 @@ def create_release_package():
    - browser_cookie_bridge.exe 用于打开专用浏览器并提取 IEEE Cookie
 
 2. 首次使用：
-   - 选择输入 PDF 文件
+   - 粘贴论文清单并保存，或选择 PDF、CSV、JSON 文件
+   - 高级参数与辅助操作可以在“高级设置与帮助”中展开
    - 设置输出目录
    - 点击"质量优先"应用推荐参数
    - 点击"运行"开始处理
