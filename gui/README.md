@@ -10,4 +10,4 @@ python -m gui
 
 GUI 支持源论文 PDF、DOCX、CSV 和 JSON 清单。CSV/JSON 会直接调用批量下载入口，输出目录中会生成 `download_manifest.csv`、`candidate_cache.json` 和 `doi_review.csv`。
 
-使用机构 Cookie 时，先在浏览器完成机构登录并导出 Cookie。下载期间保持浏览器登录状态和浏览器窗口打开，直到批量下载、Cookie 检查和人工复核都完成。浏览器关闭或登录态失效后，新的 Cookie 不能保证继续访问付费全文。
+GUI 的“打开浏览器并提取 Cookie”按钮会自动启动一个专用 Chrome/Edge 窗口。请在窗口中手动完成 IEEE 或学校机构登录，工具检测到登录状态后会自动保存 `cookies/ieee.json`，并把路径填入 Cookie 字段。下载期间保持这个浏览器登录状态和窗口打开，直到批量下载、Cookie 检查和人工复核都完成。浏览器关闭或登录态失效后，新的 Cookie 不能保证继续访问付费全文。

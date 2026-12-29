@@ -20,11 +20,20 @@ description: 论文下载工具。一个 Skill 覆盖 DOI、标题、URL、PDF/D
 | 从源论文 PDF 提取并下载参考文献 | `reference_tool.py` |
 | DOCX 参考文献下载 | `run_docx_refs.py` |
 | Cookie 有效性检查 | `check_cookie.py` |
+| 自动打开浏览器并提取 IEEE Cookie | `browser_cookie_bridge.py` |
 | 桌面 GUI | `python -m gui` 或 `reference_tool_gui.py` |
 
 ## Cookie 使用提醒
 
 如果用户提供机构 Cookie，必须先提醒用户保持浏览器登录状态、浏览器窗口和机构登录页面不要关闭。下载、重试、Cookie 检查和人工复核完成前都保持打开。浏览器关闭或登录状态失效可能让后续请求返回 401/403，即使 Cookie 文件本身仍然存在也不代表还能访问全文。
+
+如果用户还没有 Cookie，优先使用浏览器桥接入口：
+
+```powershell
+python browser_cookie_bridge.py --output cookies/ieee.json
+```
+
+工具会自动启动或连接一个专用的、可见的 Chrome/Edge 浏览器。提醒用户手动完成 IEEE 或学校机构登录，等待工具检测到登录状态后再继续。登录、下载、重试、Cookie 检查和人工复核结束前，必须提醒用户保持这个浏览器窗口、IEEE 登录页面和登录状态打开。浏览器会保持运行，方便后续下载和重试。不要要求用户把密码或验证码交给 AI。
 
 不要在聊天、终端日志、manifest 或提交中输出 Cookie 内容。Cookie 文件放在 `cookies/` 或用户指定的安全路径，并且不要提交 Git。
 

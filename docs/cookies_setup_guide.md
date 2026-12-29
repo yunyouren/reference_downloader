@@ -22,6 +22,16 @@
 
 ## 如何获取Cookies
 
+### IEEE 自动提取（推荐）
+
+项目可以自动打开一个专用的 Chrome/Edge 浏览器，并在你完成网页登录后提取 IEEE 域名 Cookie：
+
+```powershell
+python browser_cookie_bridge.py --output cookies/ieee.json
+```
+
+也可以在 GUI 中点击“打开浏览器并提取 Cookie”。浏览器窗口会保持打开，工具不会读取日常浏览器的 Cookie，也不会接触密码或验证码。请在 IEEE 或学校机构登录完成后，保持该浏览器窗口、IEEE 页面和登录状态打开，直到下载、重试和人工复核完成。
+
 ### 方法一：浏览器扩展导出（推荐）
 
 1. **安装浏览器扩展**

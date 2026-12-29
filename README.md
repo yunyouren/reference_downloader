@@ -7,6 +7,7 @@
 - `download_paper.py` 用于下载单篇论文。
 - `batch_download.py` 用于下载 CSV 或 JSON 清单，支持断点续传和 `download_manifest.csv`。
 - `check_cookie.py` 用于检查 IEEE Cookie 是否能取得有效 PDF，不会输出 Cookie 内容。
+- `browser_cookie_bridge.py` 用于自动打开专用 Chrome/Edge、等待 IEEE 登录并提取 Cookie。
 - `reference_tool.py` 用于从源论文 PDF 提取参考文献并下载。
 
 ## 两个独立使用面
@@ -52,6 +53,22 @@ python check_cookie.py --cookies cookies.txt `
 退出码为 0 表示测试 DOI 成功取得可解析 PDF。默认输出 JSON，人工查看可以加 `--format text`。联网测试产物集中放在 `.test_artifacts/`，不作为正式输出。
 
 使用机构 Cookie 时，先在浏览器完成登录并导出 Cookie。下载、重试、Cookie 检查和人工复核完成前，保持浏览器登录状态和浏览器窗口打开。浏览器关闭或登录态失效后，Cookie 文件仍在磁盘上也可能无法继续访问付费全文。
+
+### 自动打开浏览器并提取 IEEE Cookie
+
+工具会启动一个独立的、可见的 Chrome/Edge 配置目录。你在浏览器中手动完成 IEEE 或学校机构登录，工具会检测登录状态并只导出 IEEE 域名 Cookie。密码、验证码和日常浏览器的 Cookie 不会被工具读取。
+
+```powershell
+python browser_cookie_bridge.py --output cookies/ieee.json
+# 安装后的命令行入口
+reference-browser-cookies --output cookies/ieee.json
+# 源码目录也可以使用 PowerShell 包装脚本
+.\scripts\run_browser_cookie_bridge.ps1 -Output cookies/ieee.json
+```
+
+登录和后续下载期间，保持工具打开的浏览器窗口、IEEE 页面和登录状态不要关闭。浏览器会留在后台供后续下载和重试使用。专用配置目录默认位于用户目录下的 `.reference_downloader/browser_profiles/`，下次运行会优先连接同一会话。需要连接已经以远程调试模式启动的浏览器时，可以指定 `--port 9222`。
+
+GUI 中的“打开浏览器并提取 Cookie”按钮使用相同功能。成功后会自动把 Cookie 路径填回 GUI，不需要手工复制路径。
 
 ## 两种使用方式
 
@@ -129,6 +146,7 @@ pip install -r requirements.txt
 paper-download --help
 reference-batch --help
 reference-check-cookie --help
+reference-browser-cookies --help
 reference-tool-gui
 ```
 
@@ -248,7 +266,9 @@ references_output/
 ├── download_paper.py               # 单篇快速下载
 ├── reference_tool.py               # 命令行主程序（参考文献批量下载）
 ├── reference_tool_gui.py           # GUI 主程序
+├── browser_cookie_bridge.py        # 浏览器登录与 Cookie 提取入口
 ├── gui/                            # 独立 GUI 模块入口（python -m gui）
+├── core/browser_cookies.py         # Chrome/Edge DevTools Cookie 桥接
 ├── skills/paper-download/          # AI 使用的完整 Skill
 ├── archive/legacy/                 # 兼容入口说明
 ├── src/

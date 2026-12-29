@@ -27,6 +27,7 @@ from src.downloader import load_config_file, run_pipeline
 from batch_download import run_batch_download
 from src.models import ReferenceItem, PipelineConfig
 from core.runtime import RunCancelled
+from core.browser_cookies import extract_browser_cookies
 
 STATUS_ORDER = ["downloaded_pdf", "needs_review", "saved_landing_url", "failed", "not_attempted"]
 
@@ -95,6 +96,7 @@ I18N = {
         "preset_qos": "质量优先",
         "cookies_suggestion": "Cookies 配置建议",
         "view_cookies_suggestion": "查看 Cookies 建议",
+        "browser_cookie": "打开浏览器并提取 Cookie",
         "no_cookies_suggestion": "暂无 Cookies 配置建议",
         "batch_progress": "批量进度",
         "failed_refs": "失败条目",
@@ -166,6 +168,7 @@ I18N = {
         "preset_qos": "Quality Priority",
         "cookies_suggestion": "Cookies Suggestion",
         "view_cookies_suggestion": "View Cookies Suggestion",
+        "browser_cookie": "Open Browser and Extract Cookies",
         "no_cookies_suggestion": "No cookies suggestion available",
         "batch_progress": "Batch progress",
         "failed_refs": "Failed refs",
@@ -547,6 +550,7 @@ class ReferenceToolGUI:
         self.root = root
         self.base_dir = Path(__file__).resolve().parent
         self._pipeline_thread: threading.Thread | None = None
+        self._cookie_thread: threading.Thread | None = None
         self._stop_requested = threading.Event()
         self.log_queue: queue.Queue[str] = queue.Queue()
 
@@ -667,6 +671,8 @@ class ReferenceToolGUI:
             self.open_output_btn.configure(text=self._tr("open_output"))
         if hasattr(self, "cookies_suggestion_btn"):
             self.cookies_suggestion_btn.configure(text=self._tr("view_cookies_suggestion"))
+        if hasattr(self, "browser_cookie_btn"):
+            self.browser_cookie_btn.configure(text=self._tr("browser_cookie"))
         if hasattr(self, "tabs"):
             self.tabs.tab(0, text=self._tr("logs"))
             self.tabs.tab(1, text=self._tr("summary"))
@@ -841,6 +847,8 @@ class ReferenceToolGUI:
         self.open_output_btn.pack(side=tk.LEFT, padx=(0, 6))
         self.cookies_suggestion_btn = ttk.Button(actions, text=self._tr("view_cookies_suggestion"), command=self._view_cookies_suggestion)
         self.cookies_suggestion_btn.pack(side=tk.LEFT, padx=(0, 6))
+        self.browser_cookie_btn = ttk.Button(actions, text=self._tr("browser_cookie"), command=self._start_browser_cookie_bridge)
+        self.browser_cookie_btn.pack(side=tk.LEFT, padx=(0, 6))
 
         self.progress = ttk.Progressbar(left, mode="indeterminate")
         self.progress.pack(fill=tk.X, pady=(8, 0))
@@ -883,6 +891,38 @@ class ReferenceToolGUI:
         path = filedialog.askopenfilename(filetypes=[("Text/JSON", "*.txt *.json"), ("All files", "*.*")])
         if path:
             self.cookies_var.set(path)
+
+    def _start_browser_cookie_bridge(self) -> None:
+        if self._cookie_thread is not None and self._cookie_thread.is_alive():
+            return
+        raw_target = self.cookies_var.get().strip() or "cookies/ieee.json"
+        target = Path(raw_target).expanduser()
+        if not target.is_absolute():
+            target = (self.base_dir / target).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.browser_cookie_btn.state(["disabled"])
+        self._append_log(
+            "[cookie] 正在打开专用 Chrome/Edge 浏览器。请完成 IEEE 登录，并保持浏览器窗口和登录状态打开。\n"
+        )
+
+        def worker() -> None:
+            try:
+                result = extract_browser_cookies(
+                    target,
+                    progress_callback=lambda message: self.log_queue.put(f"[cookie] {message}\n"),
+                )
+                safe_result = {
+                    "ok": True,
+                    "output": result.get("output", str(target)),
+                    "cookie_count": result.get("cookie_count", 0),
+                    "browser_reminder": result.get("browser_reminder", ""),
+                }
+            except Exception as exc:
+                safe_result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            self.log_queue.put("__COOKIE_DONE__:" + json.dumps(safe_result, ensure_ascii=False))
+
+        self._cookie_thread = threading.Thread(target=worker, daemon=True)
+        self._cookie_thread.start()
 
     def _pick_cookies_folder(self) -> None:
         path = filedialog.askdirectory()
@@ -1264,7 +1304,13 @@ class ReferenceToolGUI:
         try:
             while True:
                 line = self.log_queue.get_nowait()
-                if line.startswith("__EXIT__:"):
+                if line.startswith("__COOKIE_DONE__:"):
+                    try:
+                        payload = json.loads(line.split(":", 1)[1])
+                    except (TypeError, ValueError):
+                        payload = {"ok": False, "error": "无法解析 Cookie 提取结果"}
+                    self._on_cookie_done(payload)
+                elif line.startswith("__EXIT__:"):
                     self._on_finished(int(line.split(":", 1)[1]))
                 elif line.startswith("[batch] batch_progress "):
                     self._handle_batch_progress(line)
@@ -1276,6 +1322,25 @@ class ReferenceToolGUI:
         except queue.Empty:
             pass
         self.root.after(120, self._pump_logs)
+
+    def _on_cookie_done(self, payload: dict[str, Any]) -> None:
+        self.browser_cookie_btn.state(["!disabled"])
+        self._cookie_thread = None
+        if payload.get("ok"):
+            output = str(payload.get("output") or "")
+            if output:
+                self.cookies_var.set(output)
+            self._append_log(
+                f"[cookie] 提取完成，条目={payload.get('cookie_count', 0)}。浏览器将保持打开。\n"
+            )
+            messagebox.showinfo(
+                self._tr("browser_cookie"),
+                f"Cookie 已保存到：{output}\n\n{payload.get('browser_reminder', '')}",
+            )
+        else:
+            error = str(payload.get("error") or "未知错误")
+            self._append_log(f"[cookie] 提取失败：{error}\n")
+            messagebox.showerror(self._tr("invalid"), f"Cookie 提取失败：{error}")
 
     def _handle_batch_progress(self, line: str) -> None:
         """Render structured batch progress without flooding the log view."""

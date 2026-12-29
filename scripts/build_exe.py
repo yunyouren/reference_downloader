@@ -86,6 +86,8 @@ def build_gui():
         "tkinter.scrolledtext",
         "tkinter.ttk",
         "xml.etree.ElementTree",
+        "websocket",
+        "websocket._core",
     ]
 
     cmd = [
@@ -147,6 +149,8 @@ def build_cli():
         "urllib3",
         "tqdm",
         "xml.etree.ElementTree",
+        "websocket",
+        "websocket._core",
     ]
 
     cmd = [
@@ -236,6 +240,14 @@ def build_cookie_checker() -> bool:
     )
 
 
+def build_browser_cookie_bridge() -> bool:
+    return _build_console_script(
+        "browser_cookie_bridge",
+        "browser_cookie_bridge.py",
+        ["websocket", "websocket._core"],
+    )
+
+
 def create_release_package():
     """创建发布包"""
     print("\n" + "=" * 50)
@@ -251,6 +263,7 @@ def create_release_package():
         ("reference_tool.exe", "reference_tool.exe"),
         ("batch_download.exe", "batch_download.exe"),
         ("check_cookie.exe", "check_cookie.exe"),
+        ("browser_cookie_bridge.exe", "browser_cookie_bridge.exe"),
     ]
 
     for src, dst in exe_files:
@@ -278,7 +291,12 @@ def create_release_package():
             shutil.copy2(src_path, target)
             print(f"  Copied: {f}")
 
-    for f in ["scripts/run_batch_download.ps1", "scripts/run_check_cookie.ps1", "scripts/run_reference_tool.ps1"]:
+    for f in [
+        "scripts/run_batch_download.ps1",
+        "scripts/run_check_cookie.ps1",
+        "scripts/run_reference_tool.ps1",
+        "scripts/run_browser_cookie_bridge.ps1",
+    ]:
         src_path = ROOT_DIR / f
         if src_path.exists():
             target = release_dir / f
@@ -300,6 +318,7 @@ def create_release_package():
    - 或使用 reference_tool.exe 进行命令行操作
    - batch_download.exe 用于独立 CSV/JSON 批量下载
    - check_cookie.exe 用于检查 Cookie 是否能取得有效 PDF
+   - browser_cookie_bridge.exe 用于打开专用浏览器并提取 IEEE Cookie
 
 2. 首次使用：
    - 选择输入 PDF 文件
@@ -312,6 +331,7 @@ def create_release_package():
    - 使用浏览器扩展导出 Cookies
    - 将 Cookies 文件放入 cookies/ 目录
    - 编辑 domain_cookies.json 配置
+   - 也可以运行 scripts/run_browser_cookie_bridge.ps1，或点击 GUI 的“打开浏览器并提取 Cookie”
    - 下载完成前保持浏览器登录状态和浏览器窗口打开
 
 4. 输出说明：
@@ -361,6 +381,10 @@ def main():
 
     if args.cookie_check or args.all:
         if not build_cookie_checker():
+            success = False
+
+    if args.all:
+        if not build_browser_cookie_bridge():
             success = False
 
     # 创建发布包
