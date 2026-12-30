@@ -1,0 +1,6 @@
+# Complete CLI, GUI and optional reference parsing/browser functionality.
+-r requirements.txt
+pdfplumber>=0.7
+python-docx>=0.8
+websocket-client>=1.8
+tqdm>=4.64

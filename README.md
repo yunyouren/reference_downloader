@@ -26,7 +26,7 @@
 
 项目分成两个可以独立使用的入口，共享 `core/`、`src/` 和 `site_handlers/` 底层代码。
 
-- **AI Skill**：把完整 [`skills/paper-download`](skills/paper-download) 文件夹安装到兼容 AI 平台。Skill 带有统一启动脚本。仓库外首次使用会在用户目录隔离安装运行环境和本项目，不要求用户克隆仓库或全局安装依赖。需要 Python 3.10+ 和可访问 GitHub 的网络。Claude 兼容路径见 [`.claude/skills/paper-download`](.claude/skills/paper-download)。
+- **AI Skill**：把完整 [`skills/paper-download`](skills/paper-download) 文件夹安装到兼容 AI 平台。Skill 带有统一启动脚本。仓库外首次使用会在用户目录隔离安装运行环境和本项目，不要求用户克隆仓库或全局安装依赖。普通下载只需 Python 3.10+、`requests` 和 `pypdf`。批量下载不依赖进度条库。PDF 参考文献、DOCX、浏览器 Cookie 和 GUI 依次按功能安装可选依赖。首次联网需要访问 GitHub 和 Python 软件包索引。Claude 兼容路径见 [`.claude/skills/paper-download`](.claude/skills/paper-download)。
 - **独立 GUI**：运行 `python -m gui`，或直接运行 `reference_tool_gui.py`。Windows 用户可以使用打包后的 `ReferenceTool.exe`，不需要 AI 环境。
 
 GUI 和 AI Skill 使用同一套下载引擎、Cookie 格式和批量入口，因此两种使用方式的结果可以互相接续。Skill 负责按用户请求选择和调用工具，实际浏览器登录仍由用户手动完成，账号和全文权限不会随 Skill 提供。
@@ -142,14 +142,18 @@ python -m pytest tests -q
 ### 安装依赖
 
 ```bash
-# GitHub 用户推荐直接安装项目，命令行入口会加入当前 Python 环境
+# 核心单篇与清单批量下载
 pip install .
 
-# 开发和回归测试
-pip install -e ".[test]"
+# 完整 GUI、DOCX、浏览器桥接与 PDF 解析功能
+pip install ".[all]"
 
-# 只安装运行依赖也可以继续使用仓库脚本
+# 开发和回归测试
+pip install -e ".[test,all]"
+
+# 从 requirements 文件安装核心依赖或完整功能
 pip install -r requirements.txt
+pip install -r requirements-full.txt
 ```
 
 安装后可以直接使用这些命令，不必记住脚本文件名：

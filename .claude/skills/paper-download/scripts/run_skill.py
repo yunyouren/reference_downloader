@@ -17,6 +17,7 @@ import venv
 from pathlib import Path
 
 REPOSITORY_URL = "https://github.com/yunyouren/reference_downloader/archive/refs/heads/main.zip"
+REPOSITORY_SOURCE_URL = "git+https://github.com/yunyouren/reference_downloader.git"
 DEFAULT_RUNTIME = Path.home() / ".reference_downloader" / "skill-runtime"
 TASKS = {
     "download": ("download_paper.py",),
@@ -26,6 +27,15 @@ TASKS = {
     "check-cookie": ("check_cookie.py",),
     "browser-cookies": ("browser_cookie_bridge.py",),
     "gui": ("-m", "gui"),
+}
+TASK_EXTRAS = {
+    "download": [],
+    "batch": [],
+    "reference": ["pdfplumber>=0.7"],
+    "docx": ["python-docx>=0.8"],
+    "check-cookie": [],
+    "browser-cookies": ["websocket-client>=1.8"],
+    "gui": ["pdfplumber>=0.7", "python-docx>=0.8", "websocket-client>=1.8"],
 }
 INSTALLED_TASKS = {
     "download": "paper-download",
@@ -67,26 +77,43 @@ def _run_checked(command: list[str]) -> None:
         raise SystemExit(result.returncode)
 
 
-def _ensure_runtime(runtime: Path, *, update: bool, source: Path | None = None) -> Path:
+def _ensure_runtime(runtime: Path, *, update: bool, source: Path | None = None, task: str = "batch") -> Path:
     python = _venv_python(runtime)
     if not python.is_file():
         runtime.mkdir(parents=True, exist_ok=True)
         venv.EnvBuilder(with_pip=True, clear=False).create(runtime / "venv")
     marker = runtime / "installed.json"
-    marker_value = {"source": str(source) if source else None, "repository": REPOSITORY_URL}
+    extras = TASK_EXTRAS[task]
     try:
         installed = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
     except (OSError, json.JSONDecodeError):
         installed = None
-    if update or installed != marker_value:
+    source_key = str(source) if source else None
+    core_ready = isinstance(installed, dict) and installed.get("source") == source_key and installed.get("repository") == REPOSITORY_URL
+    if update or not core_ready:
         package = str(source) if source else REPOSITORY_URL
         command = [str(python), "-m", "pip", "install", "--disable-pip-version-check", "--upgrade"]
         if update:
             command.append("--force-reinstall")
         command.append(package)
         _run_checked(command)
-        marker.write_text(json.dumps(marker_value, indent=2) + "\n", encoding="utf-8")
+    missing = [name for name in extras if not _distribution_installed(python, name.split(">=", 1)[0])]
+    if update and extras:
+        missing = list(extras)
+    if missing:
+        dependency_command = [str(python), "-m", "pip", "install", "--disable-pip-version-check"]
+        if update:
+            dependency_command.append("--force-reinstall")
+        _run_checked([*dependency_command, *missing])
+    marker_value = {"source": source_key, "repository": REPOSITORY_URL,
+                    "installed_extras": sorted(set(extras) | (set(installed.get("installed_extras", [])) if isinstance(installed, dict) else set()))}
+    marker.write_text(json.dumps(marker_value, indent=2) + "\n", encoding="utf-8")
     return python
+
+def _distribution_installed(python: Path, package: str) -> bool:
+    probe = subprocess.run([str(python), "-c", "import importlib.metadata as m,sys\ntry: m.version(sys.argv[1])\nexcept m.PackageNotFoundError: raise SystemExit(1)", package],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return probe.returncode == 0
 
 
 def _installed_executable(runtime: Path, task: str) -> Path:
@@ -107,13 +134,19 @@ def build_command(*, task: str, task_args: list[str], source: Path | None,
     if source is not None:
         if not (source / "pyproject.toml").is_file():
             raise ValueError(f"source directory has no pyproject.toml: {source}")
-        executable = _project_python(source) or _ensure_runtime(runtime, update=update, source=source)
+        project_python = _project_python(source)
+        missing = [name for name in TASK_EXTRAS[task]
+                   if project_python and not _distribution_installed(project_python, name.split(">=", 1)[0])]
+        if project_python and not missing:
+            executable = project_python
+        else:
+            executable = _ensure_runtime(runtime, update=update, source=source, task=task)
         target = _local_command(source, task, task_args)
         return [str(executable), *target]
-    _ensure_runtime(runtime, update=update)
+    _ensure_runtime(runtime, update=update, task=task)
     executable = _installed_executable(runtime, task)
     if not executable.is_file():
-        _ensure_runtime(runtime, update=True)
+        _ensure_runtime(runtime, update=True, task=task)
     return [str(_installed_executable(runtime, task)), *task_args]
 
 

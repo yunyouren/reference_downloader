@@ -15,7 +15,7 @@ if errorlevel 1 goto failed
 :install
 ".venv\Scripts\python.exe" -c "import sys; sys.exit(sys.version_info.__lt__((3,10)))"
 if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -m pip install -e .
+".venv\Scripts\python.exe" -m pip install -e ".[all]"
 if errorlevel 1 goto failed
 echo Setup complete. Double-click Start GUI.cmd to start.
 pause
