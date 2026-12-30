@@ -3,6 +3,12 @@ include Setup.cmd Start?GUI.cmd
 include requirements.txt requirements-full.txt requirements-build.txt
 include skills/paper-download/SKILL.md
 include .claude/skills/paper-download/skill.md
+include skills/paper-download/references/batch_download.md
+include skills/paper-download/references/browser_download.md
+include skills/paper-download/references/pdf_verify.md
+include .claude/skills/paper-download/references/batch_download.md
+include .claude/skills/paper-download/references/browser_download.md
+include .claude/skills/paper-download/references/pdf_verify.md
 include gui/README.md docs/cookies_setup_guide.md docs/skill_validation.md
 include config/reference_tool.config.example.json config/batch_download.config.example.json
 include config/domain_cookies.example.json config/papers.example.csv

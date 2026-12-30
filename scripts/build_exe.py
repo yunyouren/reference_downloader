@@ -67,21 +67,27 @@ EXCLUDE_MODULES = [
 
 
 def build_skill_archive(dist: Path) -> Path:
-    """Package exactly one self-contained file. No project runtime required."""
-    source = ROOT_DIR / "skills/paper-download/SKILL.md"
-    mirror = ROOT_DIR / ".claude/skills/paper-download/skill.md"
-    if source.read_bytes() != mirror.read_bytes():
-        raise ValueError("The two paper-download Skill copies differ")
+    """Package only public instructions and their optional examples."""
+    members = {}
+    for name in ("SKILL.md", "references/batch_download.md",
+                 "references/browser_download.md", "references/pdf_verify.md"):
+        data = (ROOT_DIR / "skills/paper-download" / name).read_bytes()
+        mirror = ROOT_DIR / ".claude/skills/paper-download" / (name.lower())
+        if data != mirror.read_bytes():
+            raise ValueError(f"Skill copies differ for {name}")
+        members[f"paper-download/{name}"] = data
     dist.mkdir(parents=True, exist_ok=True)
     target = dist / "paper-download.zip"
-    member = "paper-download/SKILL.md"
     with NamedTemporaryFile(dir=dist, suffix=".zip", delete=False) as fp:
         temp = Path(fp.name)
     try:
         with ZipFile(temp, "w", compression=ZIP_DEFLATED) as archive:
-            archive.write(source, member)
+            for name, data in members.items():
+                archive.writestr(name, data)
         with ZipFile(temp) as archive:
-            if archive.namelist() != [member] or archive.read(member) != source.read_bytes():
+            if archive.namelist() != list(members) or any(
+                archive.read(name) != data for name, data in members.items()
+            ):
                 raise RuntimeError("Skill archive verification failed")
         temp.replace(target)
     finally:

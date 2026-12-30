@@ -6,7 +6,7 @@
 
 ## 交给 AI
 
-只需 [paper-download/SKILL.md](skills/paper-download/SKILL.md)。将 `paper-download` 文件夹复制到 AI 支持的技能目录。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
+推荐复制整个 paper-download 文件夹到 AI 技能目录。只复制 [SKILL.md](skills/paper-download/SKILL.md) 也能使用，附带的批量调度、浏览器和首页核验示例按需读取。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
 
 把清单或附件交给 AI，直接说出需要的结果。
 

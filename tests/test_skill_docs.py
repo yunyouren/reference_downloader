@@ -20,8 +20,14 @@ SKILL = SKILL_PATHS[0].read_text(encoding="utf-8")
 
 
 def example():
-    code, = re.findall(r"```python\n(.*?)\n```", SKILL, re.DOTALL)
-    return code
+    blocks = []
+    for name in ("batch_download", "browser_download", "pdf_verify"):
+        rel = f"references/{name}.md"
+        assert rel in SKILL
+        src, mirror = [path.parent / rel for path in SKILL_PATHS]
+        assert src.read_bytes() == mirror.read_bytes()
+        blocks.extend(re.findall(r"```python\n(.*?)\n```", src.read_text("utf8"), re.DOTALL))
+    return "\n".join(blocks)
 
 
 def test_skill_is_a_single_file_with_matching_mirror():
@@ -141,3 +147,64 @@ def test_skill_never_replaces_existing_file_or_shared_part(tmp_path, local_http,
         namespace["download_pdf"](url + "/ok", str(dest))
     assert dest.read_bytes() == original and other.read_bytes() == b"other job"
     assert set(tmp_path.iterdir()) == {dest, other}
+
+
+def test_batch_resume_retry_and_host_pause(monkeypatch):
+    ns = {}
+    exec(example(), ns)
+    monkeypatch.setitem(ns, "sleep", lambda _: None)
+    calls = []
+    barrier = threading.Barrier(2)
+
+    def run(task):
+        calls.append(task)
+        if task == "login":
+            barrier.wait(timeout=3)
+            raise ns["HostPaused"]()
+        if task == "slow" and calls.count(task) == 1:
+            barrier.wait(timeout=3)
+            raise TimeoutError()
+        return "ok"
+
+    jobs = [(1, "a", "old"), (2, "A", "login"), (3, "a", "skip"),
+            (4, "b", "slow"), (4, "b", "duplicate"), (5, "b", "new")]
+    assert dict(ns["batch"](jobs, {1}, run)) == {
+        2: "paused", 3: "paused", 4: "ok", 5: "ok"
+    }
+    assert sorted(calls) == ["login", "new", "slow", "slow"]
+    assert not list(ns["batch"](jobs, set(range(1, 6)), run))
+
+
+def test_delayed_browser_file(tmp_path):
+    ns = {}
+    exec(example(), ns)
+    snapshot, candidates = ns["snapshot"], ns["candidates"]
+    (tmp_path / "old.pdf").touch()
+    before = snapshot(tmp_path)
+    partial = tmp_path / "new.pdf.crdownload"
+    partial.write_bytes(b"partial")
+    assert snapshot(tmp_path) == before
+    path = partial.rename(tmp_path / "new_1.PDF")
+    previous = snapshot(tmp_path)
+    path.write_bytes(b"completed")
+    current = snapshot(tmp_path)
+    assert not list(candidates(before, previous, current))
+    assert list(candidates(before, current, snapshot(tmp_path))) == [path]
+
+
+def test_first_page_identity():
+    ns = {}
+    exec(example(), ns)
+    extract = ns["ieee_primary"]
+    label = "Digital Object Identifier 10.1109/Test.123"
+    assert extract(label + ".\n" + label) == "10.1109/test.123"
+    assert extract(label + "\n" + label + "4") == ""
+    assert extract("References 10.1109/Test.123") == ""
+    check = ns["verify"]
+    args = ("<i>q</i>-axis 2", "José Li", "10.1000/A")
+    text = "Q axis 2 Jose Li"
+    assert check(*args, text, "10.1000/a") == "match"
+    assert check(*args, text + " References 10.1000/A", "10.1000/B") == "conflict"
+    for heading in ("Q axis 3 Jose Li", "Q axis 2 Other", ""):
+        assert check(*args, heading, args[2]) == "review"
+    assert check(*args, text, "") == "review"

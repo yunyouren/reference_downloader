@@ -9,10 +9,14 @@ from scripts import build_exe, verify_release
 
 def test_skill_archive_is_portable_and_contains_no_runtime(tmp_path):
     archive = build_exe.build_skill_archive(tmp_path)
-    member = "paper-download/SKILL.md"
+    expected = ["paper-download/SKILL.md"] + [
+        f"paper-download/references/{name}.md"
+        for name in ("batch_download", "browser_download", "pdf_verify")
+    ]
     with ZipFile(archive) as bundle:
-        assert bundle.namelist() == [member]
-        assert bundle.read(member) == (build_exe.ROOT_DIR / "skills" / member).read_bytes()
+        assert bundle.namelist() == expected
+        for member in expected:
+            assert bundle.read(member) == (build_exe.ROOT_DIR / "skills" / member).read_bytes()
 
 
 def test_release_has_public_sample_and_rejects_unlisted_files(tmp_path, monkeypatch):
