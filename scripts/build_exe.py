@@ -71,7 +71,8 @@ def build_skill_archive(dist: Path) -> Path:
     members = {}
     for name in ("SKILL.md", "references/batch_download.md",
                  "references/browser_download.md", "references/pdf_verify.md",
-                 "examples/resolve.py", "examples/watch.py"):
+                 "examples/resolve.py", "examples/watch.py",
+                 "examples/issue.py", "examples/organize.py"):
         data = (ROOT_DIR / "skills/paper-download" / name).read_bytes()
         mirror = ROOT_DIR / ".claude/skills/paper-download" / (name.lower())
         if data != mirror.read_bytes():

@@ -1,5 +1,22 @@
 # 批量调度
 
+## 整期与打包
+
+从期刊链接进入官网，确认刊名、卷期、月份、ISSN 和总记录数。示例以 IEEE TIE 为例，其他期刊传实际 --issn。先在任务目录保存资料，不在技能目录写论文或凭据。
+
+```text
+python -I -S examples/issue.py issue.csv --month 2025-11 --volume 72 --issue 11 --issn 0278-0046 --expected 104
+python -I -S examples/organize.py selected.csv job --watch Downloads --batch group.csv --seconds 300
+python -I -S examples/organize.py selected.csv job batch.zip paper.pdf --archive papers.zip
+```
+
+1. issue.py 按出版月请求 Crossref，默认每页最多 500 条。可用 --source 导入本地 Crossref JSON。count_gap 非零时按官网补查，数量一致仍要核对文章号。出版月份可能错位。index 是临时行号，按官网顺序回填。过滤非论文，保留选中行到 selected.csv。若原文作者拼写不一致，先复核。只保存正式公开文章链接。
+2. 每轮都使用同一份完整 selected.csv 和同一个专用 job，勿把 retry.csv 当总清单。先检查已有文件，核验通过可跳过。--watch 指实际下载目录，ready 后 AI 才点击本轮下载。只处理新增的 bulk-download*.zip 或题名匹配的 PDF。以官网实际限制为准。首个稳定 ZIP 到达、收齐或到时返回。等待秒数含浏览器操作。可省略 --watch，显式传入本次 ZIP、单篇 PDF 或任务专用目录。不要把共享下载目录当作显式输入目录。
+3. 根据 download_manifest.csv 将本轮请求的 DOI 与已核验项相减。建议用 --batch group.csv 指明本轮请求行，batch_missing 与 retry.csv 就只列本批缺件，未请求行留在总表。未指定时 retry.csv 含全部缺件，可用 --attempted 指定本次请求数量。review.json 列异常。先核对写入中的文件、改名项和待复核项。next_mode 为 review 时先解决异常，尤其是 reader 代表本地读取能力不足或解析失败，不要整批重下。next_mode 仅给建议，慢批次或缺件优先单篇，未尝试的新组可继续按站点许可打包。遇到登录页或限流按主说明暂停。AI 负责点击与登录状态判断，脚本不访问浏览器会话。
+4. 自动核验使用环境已有的 pdftotext 和 pdfinfo。缺工具或无明确主 DOI 时用可用的阅读能力人工核验，勿把未识别项计成功。仅在全部通过时 --archive 才生成无序号、无分类的 ZIP，已有压缩包不会覆盖。输出文件夹需专用，三份进度报告每次更新。scan_s 含旧文件复查和显式导入，observe_s 含监测等待和核验，output_s 含报告和压缩，不计脚本外操作。
+
+## 分条检索
+
 示例 resolve.py 接受 UTF-8 CSV。建议列为 index,title,author,year,doi,IEEE,volume,page。author 填第一作者姓，page 填页码范围。缺失字段留空。IEEE 列可填完整文章页链接。仅把公开书目信息交给 Crossref。
 
 选用 --cache 路径时，只保存成功解析的 DOI 和文章号，30 天过期。已有链接和缓存优先返回。首次请求成功且响应快时允许两个在途请求，启动间隔至少一秒。超时或慢响应降至一个，遇 429、401、403 停止发新请求。遵守来源更严格的限制。

@@ -8,9 +8,9 @@
 
 推荐复制整个 paper-download 文件夹到 AI 技能目录。只复制 [SKILL.md](skills/paper-download/SKILL.md) 也能使用，完整包附带可直接运行的 [批量 DOI 与 IEEE 编号查询](skills/paper-download/examples/resolve.py) 和 [FDM 下载目录监测](skills/paper-download/examples/watch.py)，仅使用 Python 标准库。机构下载优先使用已登录的浏览器。可用 [流水线模式](skills/paper-download/references/browser_download.md) 并行查编号、监测落盘和初筛首页，浏览器操作由 AI 完成。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
 
-把清单或附件交给 AI，直接说出需要的结果。
+把期刊目录链接、清单或附件交给 AI 即可。整期下载支持[按卷期检索、核对压缩包、生成缺项清单和续跑](skills/paper-download/references/batch_download.md)。PDF 自动核验需要环境中的 pdftotext 和 pdfinfo。浏览器授权和主题筛选由 AI 协助完成。
 
-> 整理下面的论文清单，保留我的编号。查找并下载可公开获取的全文，以“编号_题名.pdf”命名。检查 PDF 正文和题名，区分预印本与正式版。重复论文只下载一次，交付结果表和待复核项。
+> 整理下面的论文清单，保留我的编号。查找并下载可公开获取的全文，保留英文题名，不加编号，不分类。检查 PDF 正文和题名，区分预印本与正式版。重复论文只下载一次，交付结果表和待复核项。
 
 AI 可以直接整理文本。需要联网或批处理时，AI 根据当前环境自行编写并运行代码。Skill 没有安装步骤或项目运行依赖。能否实际取得文件取决于当前会话的联网、代码执行、文件读写能力与文献访问权限。仅做清单整理时可以离线完成。[查看独立验证方法](docs/skill_validation.md)
 

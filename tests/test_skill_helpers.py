@@ -164,3 +164,72 @@ def test_missing_text_reader_needs_review(monkeypatch):
 
     monkeypatch.setattr(w.subprocess, "run", missing)
     assert w.inspect_page(Path("absent.pdf"), [{}]) == "review"
+
+
+def test_issue_filter_and_public_link():
+    m = helper("issue")
+    work = {"volume": "72", "issue": "10", "DOI": "10.1109/A",
+            "title": ["<i>q</i> &amp; voltage"], "author": [{"family": "Li"}],
+            "resource": {"primary": {"URL": "https://ieeexplore.ieee.org/document/123/?secret=x"}}}
+    row, = m.records([work, work, dict(work, issue="11")], "72", "10", "2025")
+    assert row["title"] == "q & voltage" and row["author"] == "Li"
+    assert row["IEEE"] == "https://ieeexplore.ieee.org/document/123"
+
+
+def test_batch_zip_retry_resume_and_title(tmp_path, monkeypatch):
+    import csv
+    m = helper("organize")
+    selection, batch = tmp_path / "all.csv", tmp_path / "group.csv"
+    title = "Long " + "a" * 148
+    batch.write_text(f"index,title,doi\n7,{title},10.1109/a\n8,B,10.1109/b\n")
+    selection.write_text(batch.read_text() + "9,C,10.1109/c\n")
+    src, output, archive = tmp_path / "in.zip", tmp_path / "work", tmp_path / "out.zip"
+    monkeypatch.setattr(m, "probe", lambda data, rows: ("10.1109/" + data.decode(), "ok"))
+    with ZipFile(src, "w") as z:
+        z.writestr("../outside.pdf", b"a")
+        z.writestr("nested/duplicate.pdf", b"a")
+    first = m.organize(selection, output, [src], archive, batch=batch)
+    assert first["batch_missing"] == ["8"] and first["missing"] == ["8", "9"]
+    assert first["verified"] == 1 and not archive.exists() and not (tmp_path / "outside.pdf").exists()
+    assert [r["index"] for r in csv.DictReader((output / "retry.csv").open(encoding="utf-8-sig"))] == ["8"]
+    with ZipFile(src, "w") as z:
+        z.writestr("b.pdf", b"b")
+        z.writestr("c.pdf", b"c")
+    final = m.organize(selection, output, [src], archive)
+    assert final["reused"] == 1 and final["packaged"]
+    with ZipFile(archive) as z:
+        assert {s for s in z.namelist() if s.endswith(".pdf")} == {title + ".pdf", "B.pdf", "C.pdf"}
+        assert z.testzip() is None
+    with pytest.raises(FileExistsError):
+        m.organize(selection, output, [], archive)
+
+
+def test_archive_limits_names_and_planning(tmp_path):
+    m = helper("organize")
+    used = set()
+    assert m.filename("AC/DC", used) == "AC-DC.pdf"
+    assert m.filename("ac-dc", used) == "ac-dc (2).pdf"
+    assert m.filename("CON", used) == "_CON.pdf"
+    assert m.plan(40, 10, 7, 20) == "single"
+    assert m.plan(40, 10, 10, 95) == "single"
+    assert m.plan(40, 10, 10, 25) == "batch"
+    bogus = tmp_path / "bad.zip"
+    bogus.write_bytes(b"not a zip")
+    import zipfile
+    with pytest.raises(zipfile.BadZipFile):
+        list(m.payloads(bogus))
+
+
+def test_pdf_identity_and_ligature(monkeypatch):
+    m = helper("organize")
+    page = "1234\nA test paper\nLee\nAbstract\nDigital Object Identiﬁer 10.1109/TIE.2025.1\n"
+    monkeypatch.setattr(m.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, (page if cmd[0] == "pdftotext" else "Pages: 10").encode()))
+    row = dict(title="A test paper", author="Lee", pages="1234-1243")
+    rows = {"10.1109/tie.2025.1": row}
+    data = b"%PDF-1.7\n%%EOF"
+    assert m.probe(data, rows)[1] == "ok"
+    row["pages"] = "1234-1244"
+    assert m.probe(data, rows)[1] == "pages"
+    assert m.probe(data, {})[1] == "outside"
+    assert m.probe(b"<html>", rows)[1] == "invalid"
