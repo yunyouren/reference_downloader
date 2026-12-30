@@ -1,4 +1,4 @@
-# 怎样验证单文件 Skill
+# 怎样验证独立 Skill
 
 把 `skills/paper-download/SKILL.md` 单独放入一个新会话可用的技能目录，再用完整文件夹重复验证。验证 AI 能否独立工作时，不向它提供项目脚本、已装项目命令或仓库路径。记录会话实际提供的网络、文件和代码执行能力。
 
@@ -34,10 +34,10 @@
 在项目测试环境中运行以下命令。
 
 ```powershell
-python -m pytest -q tests/test_skill_docs.py tests/test_release_packages.py
+python -m pytest -q tests/test_skill_docs.py tests/test_skill_helpers.py tests/test_release_packages.py
 python -m pytest -q tests/test_batch_reliability.py
 ```
 
-第一组提取 Skill 内的标准库示例，用隔离解释器和本地 HTTP 服务验证正常文件、伪装的 HTML、截断、部分响应、传输中断和同名保护，并核对 ZIP 只含主说明和三份按需示例。示例完成传输初筛，可读性、身份和版本仍需另外核对。
+第一组提取 Skill 内的标准库示例，用隔离解释器和本地 HTTP 服务验证正常文件、伪装的 HTML、截断、部分响应、传输中断和同名保护，并核对 ZIP 只含主说明、三份按需文档和两个标准库示例。示例完成传输初筛，可读性、身份和版本仍需另外核对。
 
 第二组验证项目批量下载实现，覆盖混合清单并发、千行重复、取消和续跑、换序、文件损坏、候选保留与异常响应。自动回归不依赖真实机构登录，也不证明任何账号拥有全文权限。

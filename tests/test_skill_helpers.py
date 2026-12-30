@@ -1,0 +1,100 @@
+"""Offline tests of the optional, standalone Skill examples."""
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from scripts.build_exe import build_skill_archive
+
+
+def helper(name):
+    path = Path(__file__).resolve().parents[1] / "skills/paper-download/examples" / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_portable_queue(tmp_path):
+    with ZipFile(build_skill_archive(tmp_path)) as archive:
+        archive.extractall(tmp_path)
+    papers = tmp_path / "papers.csv"
+    papers.write_text("index,IEEE\n1,https://ieeexplore.ieee.org/document/123/\n"
+                      "3,https://ieeexplore.ieee.org/document/123\n", encoding="utf-8-sig")
+    out = subprocess.check_output([sys.executable, "-I", "-B", "-S",
+                                   "paper-download/examples/resolve.py", papers.name],
+                                  cwd=tmp_path, timeout=10)
+    assert json.loads(out) == {"indices": ["1", "3"], "article": "123", "doi": "", "status": "ready"}
+
+
+def test_crossref_conflict_and_identity(monkeypatch):
+    r = helper("resolve")
+    record = {"title": ["<i>Q</i> axis 2"], "author": [{"family": "Lee"}],
+              "issued": {"date-parts": [[2014]]}, "DOI": "10.1109/A",
+              "resource": {"primary": {"URL": "https://ieeexplore.ieee.org/document/123/"}}}
+    row = dict(title="Q-axis 2", author="Lee", year="2014", doi="")
+    older = dict(record, DOI="10.1109/B", issued={"date-parts": [[2009]]})
+    assert r.choose(row, [older, record]) == record
+    assert not r.choose(row, [dict(record, DOI="10.1109/C"), record])
+    assert not r.choose(dict(row, title="Q-axis 3"), [record])
+    assert not r.article("https://ieeexplore.ieee.org.example.com/document/123/")
+    from io import BytesIO
+    monkeypatch.setattr(r, "urlopen", lambda *a, **kw: BytesIO(
+        json.dumps({"message": {"items": [older, record]}}).encode()))
+    assert r.lookup(row) == {"doi": "10.1109/A", "article": "123", "status": "ready"}
+
+
+def test_rate_limit_and_deadline(monkeypatch):
+    r = helper("resolve")
+    rows = [{"title": "one"}, {"title": "two"}]
+    monkeypatch.setattr(r, "bounded", lambda *_: {"status": "limited", "retry_after": "5"})
+    assert [x["status"] for x in r.queue(rows)] == ["limited", "deferred"]
+    assert [x["status"] for x in r.queue(rows, budget=0)] == ["timeout", "timeout"]
+
+
+def test_timeout_stops_child(monkeypatch):
+    r = helper("resolve")
+    def stall(*args, **kwargs):
+        assert kwargs["timeout"] == 2
+        raise subprocess.TimeoutExpired("query", 2)
+    monkeypatch.setattr(r.subprocess, "run", stall)
+    assert r.bounded({}, 2) == {"status": "timeout"}
+
+
+@pytest.mark.parametrize("extension", ["fdmdownload", "crdownload", "part"])
+def test_fdm_handoff(tmp_path, monkeypatch, extension):
+    w = helper("watch")
+    data = b"%PDF-1.5\npayload\n%%EOF"
+    old = tmp_path / "Paper.pdf"
+    old.write_bytes(data)
+    final = tmp_path / "Paper_Name (1).pdf"
+    part = final.with_suffix(".pdf." + extension)
+    events = w.watch(tmp_path, [{"index": "5", "title": "Paper", "alias": "Paper name"}],
+                     seconds=1, interval=0.001)
+    assert next(events)["status"] == "ready"
+    part.write_bytes(data)
+    (tmp_path / "unrelated.pdf").write_bytes(data)
+    real = w.snapshot
+    polls = []
+    def sample(*args):
+        polls.append(True)
+        if len(polls) == 2:
+            part.rename(final)
+        return real(*args)
+    monkeypatch.setattr(w, "snapshot", sample)
+    event, = events
+    assert event["file"] == final.name and event["indices"] == ["5"]
+    assert len(polls) == 3 and old.read_bytes() == data
+
+
+def test_partial_timeout(tmp_path):
+    w = helper("watch")
+    events = w.watch(tmp_path, [{"title": "A"}, {"title": "B"}], seconds=.05, interval=.005)
+    next(events)
+    (tmp_path / "A.pdf.fdmdownload").write_bytes(b"x")
+    (tmp_path / "B.pdf").write_bytes(b"%PDF-1.7")
+    assert list(events) == [{"status": "timeout", "writing": ["1", "2"], "missing": []}]

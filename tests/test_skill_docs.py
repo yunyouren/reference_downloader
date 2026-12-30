@@ -36,7 +36,9 @@ def test_skill_is_a_single_file_with_matching_mirror():
     assert match and all(word in match[1] for word in ("论文", "下载", "DOI", "参考文献"))
     assert len(SKILL.splitlines()) < 120
     for path in SKILL_PATHS:
-        assert not list(path.parent.rglob("*.py"))
+        assert {p.relative_to(path.parent).as_posix() for p in path.parent.rglob("*.py")} == {
+            "examples/resolve.py", "examples/watch.py"
+        }
     for node in ast.walk(ast.parse(example())):
         if isinstance(node, ast.Import):
             assert all(item.name.split(".")[0] in sys.stdlib_module_names for item in node.names)

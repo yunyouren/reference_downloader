@@ -2,6 +2,10 @@
 include Setup.cmd Start?GUI.cmd
 include requirements.txt requirements-full.txt requirements-build.txt
 include skills/paper-download/SKILL.md
+include skills/paper-download/examples/resolve.py
+include skills/paper-download/examples/watch.py
+include .claude/skills/paper-download/examples/resolve.py
+include .claude/skills/paper-download/examples/watch.py
 include .claude/skills/paper-download/skill.md
 include skills/paper-download/references/batch_download.md
 include skills/paper-download/references/browser_download.md

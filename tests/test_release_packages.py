@@ -13,6 +13,7 @@ def test_skill_archive_is_portable_and_contains_no_runtime(tmp_path):
         f"paper-download/references/{name}.md"
         for name in ("batch_download", "browser_download", "pdf_verify")
     ]
+    expected += ["paper-download/examples/resolve.py", "paper-download/examples/watch.py"]
     with ZipFile(archive) as bundle:
         assert bundle.namelist() == expected
         for member in expected:

@@ -70,7 +70,8 @@ def build_skill_archive(dist: Path) -> Path:
     """Package only public instructions and their optional examples."""
     members = {}
     for name in ("SKILL.md", "references/batch_download.md",
-                 "references/browser_download.md", "references/pdf_verify.md"):
+                 "references/browser_download.md", "references/pdf_verify.md",
+                 "examples/resolve.py", "examples/watch.py"):
         data = (ROOT_DIR / "skills/paper-download" / name).read_bytes()
         mirror = ROOT_DIR / ".claude/skills/paper-download" / (name.lower())
         if data != mirror.read_bytes():
