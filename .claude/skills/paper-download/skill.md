@@ -1,72 +1,53 @@
 ---
 name: paper-download
-description: 论文查找、单篇和批量下载、PDF/DOCX 参考文献处理及 Cookie 检查。用户需要论文下载、整理参考文献、验证登录 Cookie 或配置下载工具时使用。
+description: 指导论文清单整理、论文下载与参考文献复核。用户需要准备或执行单篇/批量下载、处理 PDF/DOCX 参考文献、检查 Cookie 或汇总下载结果时使用。
 ---
 
 # Paper Download
 
-先判断用户要的是文本处理还是文件操作。只需整理题目、年份、DOI、作者、CSV/JSON 表格、命令示例或说明时，直接用 AI 完成，不启动 Python、不安装依赖、不联网。用户提供论文题目时，可以把它们整理成 CSV/JSON 草稿供用户保存。
+这个 Skill 提供工作流程，不捆绑下载程序或 Python 安装器。先判断请求能否直接完成。纯文本列表整理、CSV/JSON 草稿、命令示例、下载结果解释和 DOI 复核直接由 AI 处理。用户已附加或已授权访问 PDF/DOCX 时，优先直接读取文件并提取内容。
 
-只有用户需要真正访问网络下载论文、从本地 PDF/DOCX 提取参考文献、检测 Cookie 或启动 GUI 时才调用 `scripts/run_skill.py`。保留整个 Skill 文件夹。
+只有必须访问网络下载论文，或现有能力无法读取用户指定的本地文件时，才使用已安装的下载工具或当前环境明确提供的连接器。不要为完成单个请求自动下载仓库、安装依赖或创建环境。若没有可用下载能力，说明需要单独安装 CLI/GUI，再提供可复制的清单或命令。
 
-## 统一命令入口
+## 选择现有下载能力
 
-把 `$SKILL_DIR` 替换为已安装 Skill 文件夹的绝对路径。先运行 `doctor` 仅检查环境，不会安装依赖：
+先查看当前环境实际可用的工具。若本机已安装项目 CLI，可调用对应命令：
 
-```powershell
-python "$SKILL_DIR/scripts/run_skill.py" doctor
-```
-
-| 需要执行的操作 | 命令 |
+| 任务 | 已安装 CLI |
 |---|---|
-| 通过 DOI、标题或 URL 下载单篇 | `download --doi DOI --output outputs/paper` |
-| 批量下载 CSV/JSON | `batch --input papers.csv --output outputs/papers` |
-| 从 PDF 提取参考文献并下载 | `reference --input source.pdf --output outputs/references` |
-| 从 DOCX 提取参考文献并下载 | `docx --input source.docx --output outputs/references` |
-| 检查 Cookie | `check-cookie --cookies COOKIE_PATH --doi DOI` |
-| 打开浏览器、手动登录并提取 Cookie | `browser-cookies --output COOKIE_PATH` |
-| 启动 GUI | `gui` |
+| DOI、标题或 URL 下载单篇 | `paper-download` |
+| CSV/JSON 清单批量下载 | `reference-batch` |
+| PDF 参考文献批量下载 | `reference-tool` |
+| DOCX 参考文献批量下载 | `reference-docx` |
+| Cookie 有效性检查 | `reference-check-cookie` |
+| 打开专用浏览器并提取 IEEE Cookie | `reference-browser-cookies` |
+| 桌面图形界面 | `reference-tool-gui` |
 
-例如，真正需要下载时再调用启动器：
+调用前检查 `--help`，确认实际参数。命令示例仅在用户已安装 CLI 时使用：
 
 ```powershell
-python "$SKILL_DIR/scripts/run_skill.py" download --doi "10.1109/xxx" --output outputs/paper
+paper-download --doi "10.1109/xxx" --output outputs/paper
+reference-batch --input papers.csv --output outputs/papers
 ```
 
-首次执行某类操作时，启动器在用户目录 `.reference_downloader/skill-runtime` 中创建隔离 Python 环境，获取下载工具代码及该操作需要的最小依赖。之后复用。更新工具可在任务名之前加入 `--update`。项目目录内使用时会复用项目 `.venv`，缺少当前操作需要的扩展才会安装到 Skill 隔离环境。
+如果终端提示命令不存在，不要临时拉取代码或执行安装。告知用户可以用项目已发布的 GUI/CLI，也可以先让 AI 整理下载清单。只有用户另行明确要求安装时，再进行安装工作。
 
-核心下载只需 `requests` 和 `pypdf`。PDF 解析、DOCX、浏览器桥接和 GUI 依次按任务增加 `pdfplumber`、`python-docx`、`websocket-client` 和完整 GUI 依赖。`tqdm` 只是可选进度条，不影响下载或进度回调。
+## 处理用户提供的列表和文件
 
-## 处理论文列表文本
+纯文本列表由 AI 直接识别题目、年份、序号、DOI 和作者。用户需要文件时生成 CSV/JSON 内容，保留原始信息，不猜测缺失字段。题目中的逗号应使用正确 CSV 引号。清单至少要有标题列，常见中文表头包括“序号、年份、英文论文题目、DOI、作者”。
 
-用户贴出纯文本列表时，直接在对话里识别论文题目、年份、序号和 DOI。用户要求可保存的表格时，给 CSV 或 JSON 内容即可。没有明确表头时保留原始字段，无法确定的值留空并标注待确认。不要因为列表很长就先创建临时脚本或启动下载器。
-
-要实际下载已保存的 CSV 时才调用 `batch`。清单必须至少包含标题列，接受 `title`、`英文论文题目` 等常见列名。支持断点续传，输出包括 `download_manifest.csv`、`candidate_cache.json` 和 `doi_review.csv`。
+用户提供 PDF/DOCX 且文件内容在当前会话可读时，直接提取参考文献文本并复核拆分结果。若文件没有附加或工具无法读取，清楚指出需要文件内容后再处理。不要为了提取文本而默认安装额外 Python 包。
 
 ## Cookie 与浏览器
 
-需要 IEEE 或机构登录时，优先调用：
+涉及 IEEE 或机构 Cookie 时，不索要密码或验证码，不输出 Cookie 内容，不把凭据写入 Skill 文件夹或 Git。只有实际使用已安装的浏览器桥接工具时，才提醒用户手动登录，并在下载、重试、Cookie 检查及复核完成前保持登录浏览器窗口打开。
 
-```powershell
-python "$SKILL_DIR/scripts/run_skill.py" browser-cookies --output "$HOME/.reference_downloader/cookies/ieee.json"
-```
+登录状态被检测到不等于拥有论文全文权限。Cookie 检查成功仅表示测试 DOI 当时取得可解析 PDF。遇到 401/403 检查登录态与授权，遇到 429 避免盲目增加出版社并发。
 
-提醒用户手动登录，不索取密码或验证码。登录、下载、重试、Cookie 检查和人工复核完成前，保持专用浏览器窗口与登录页面打开。登录检测到成功不代表已有每篇论文的全文权限。
+## 下载结果复核
 
-下载时把 Cookie 路径传给对应命令。Cookie 文件保存在用户目录或用户指定的安全路径，不放进 Skill 文件夹，不显示内容，不纳入 Git。
+实际下载完成后查看输出清单，分别统计成功、失败、待复核与未处理条目。没有 DOI 的候选结果需要人工确认，不能把候选 DOI 描述为已经验证。确认输出位置和 PDF 可读性。不要把 Cookie、PDF 或下载结果提交到 Git。
 
-```powershell
-python "$SKILL_DIR/scripts/run_skill.py" check-cookie --cookies "$HOME/.reference_downloader/cookies/ieee.json" --doi 10.1109/TPEL.2022.3192052
-```
+## 依赖边界
 
-只有测试 DOI 成功取得可解析 PDF，Cookie 检查才算通过。遇到 401/403 或 429 时检查登录状态与权限，避免盲目提高出版社并发。
-
-## 安装需求与限制
-
-普通文本处理不需要安装任何 Python 依赖。只有实际下载工具执行时才需要本机 Python 3.10 或更新版本和首次安装网络。运行时隔离安装，不要求用户克隆仓库或全局安装包。
-
-下载需要可用网络，付费全文需要用户本身有权限。浏览器登录必须由用户手动完成。PDF/DOCX 处理只会读取用户明确提供或选择的文件。
-
-## 交付核对
-
-实际下载后报告成功、失败与人工复核数量，确认输出清单存在。不要把候选 DOI 描述成已验证结果。Cookie、PDF、临时文件和下载产物不加入 Git。
+安装 Skill 本身不需要 Python 或运行依赖。实际下载需要已有 CLI、GUI 或获准使用的连接器。若用户选择从源码运行项目，再由安装步骤提供 Python 3.10+、`requests`、`pypdf`，以及按功能需要的 `pdfplumber`、`python-docx`、`websocket-client`。这些属于下载工具环境，不属于 Skill 安装要求。

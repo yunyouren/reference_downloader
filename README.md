@@ -26,10 +26,10 @@
 
 项目分成两个可以独立使用的入口，共享 `core/`、`src/` 和 `site_handlers/` 底层代码。
 
-- **AI Skill**：把完整 [`skills/paper-download`](skills/paper-download) 文件夹安装到兼容 AI 平台。Skill 带有统一启动脚本。仓库外首次使用会在用户目录隔离安装运行环境和本项目，不要求用户克隆仓库或全局安装依赖。普通下载只需 Python 3.10+、`requests` 和 `pypdf`。批量下载不依赖进度条库。PDF 参考文献、DOCX、浏览器 Cookie 和 GUI 依次按功能安装可选依赖。首次联网需要访问 GitHub 和 Python 软件包索引。Claude 兼容路径见 [`.claude/skills/paper-download`](.claude/skills/paper-download)。
+- **AI Skill**：安装 [`skills/paper-download/SKILL.md`](skills/paper-download/SKILL.md) 即可获得纯文本清单整理、下载流程指导与复核规则。Skill 不包含下载程序、运行时或自动安装器。实际下载时，AI 使用已安装的 CLI/GUI 或当前环境已提供的连接器。Claude 兼容路径见 [`.claude/skills/paper-download/skill.md`](.claude/skills/paper-download/skill.md)。
 - **独立 GUI**：运行 `python -m gui`，或直接运行 `reference_tool_gui.py`。Windows 用户可以使用打包后的 `ReferenceTool.exe`，不需要 AI 环境。
 
-GUI 和 AI Skill 使用同一套下载引擎、Cookie 格式和批量入口，因此两种使用方式的结果可以互相接续。Skill 负责按用户请求选择和调用工具，实际浏览器登录仍由用户手动完成，账号和全文权限不会随 Skill 提供。
+GUI 和 CLI 使用同一套下载引擎、Cookie 格式和批量入口，因此两种工具的结果可以互相接续。Skill 提供流程指导，不隐式安装或启动工具。实际浏览器登录仍由用户手动完成，账号和全文权限不会随 Skill 提供。
 
 公共的 HTTP、检索、PDF 校验和站点处理代码统一放在 `core/`、`src/` 和 `site_handlers/`。
 GUI 和 DOCX 入口保留用于兼容特殊工作流，新功能应优先接入上述公共模块。
