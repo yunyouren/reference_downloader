@@ -13,15 +13,17 @@ def test_skill_copies_match_and_have_valid_frontmatter():
         assert len(text.splitlines()) < 500
 
 
-def test_skill_does_not_bundle_or_run_an_installer():
+def test_skill_does_not_require_project_installation_and_supports_task_code():
     text = SKILL_PATHS[0].read_text(encoding="utf-8").lower()
-    assert "不捆绑下载程序或 python 安装器" in text
-    assert "不要为完成单个请求自动下载仓库、安装依赖或创建环境" in text
+    assert "不要求用户安装本项目、cli、gui、连接器或 python 依赖" in text
+    assert "ai 可针对任务编写并运行小段代码" in text
+    assert "它们都是可选执行方式" in text
+    assert "不要把安装本项目 gui/cli 作为唯一解决办法" in text
     assert not (SKILL_PATHS[0].parent / "scripts" / "run_skill.py").exists()
     assert not (SKILL_PATHS[1].parent / "scripts" / "run_skill.py").exists()
 
 
-def test_skill_names_only_project_entrypoints_that_exist():
+def test_optional_project_entrypoints_exist_without_becoming_skill_requirements():
     import tomllib
     text = SKILL_PATHS[0].read_text(encoding="utf-8")
     expected = {
@@ -36,15 +38,25 @@ def test_skill_names_only_project_entrypoints_that_exist():
     entrypoints = metadata["project"]["scripts"]
     modules = set(metadata["tool"]["setuptools"]["py-modules"])
     for command, target in expected.items():
-        assert f"`{command}`" in text
         assert entrypoints[command] == target
         assert target.split(":")[0] in modules
         assert (ROOT / f"{target.split(':')[0]}.py").is_file()
+    assert "可选的项目工具" in text
+    assert "它们不是 Skill 的依赖" in text
 
 
 def test_skill_describes_direct_processing_and_cookie_safety():
     text = SKILL_PATHS[0].read_text(encoding="utf-8")
-    assert "纯文本列表整理" in text
-    assert "直接读取文件并提取内容" in text
-    assert "保持登录浏览器窗口打开" in text
-    assert "不输出 Cookie 内容" in text
+    assert "清单整理" in text
+    assert "对已提供且当前可读的 PDF" in text
+    assert "不要关闭窗口" in text
+    assert "Cookie 属于敏感凭据" in text
+
+
+def test_skill_does_not_make_cli_gui_or_connector_a_download_prerequisite():
+    text = SKILL_PATHS[0].read_text(encoding="utf-8").lower()
+    assert "本会话是否有网络访问及代码执行能力" in text
+    assert "优先使用 python 标准库" in text
+    assert "它们不是 skill 的依赖" in text
+    assert "需要单独安装 cli/gui" not in text
+    assert "实际下载需要已有 cli" not in text
