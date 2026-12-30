@@ -1305,9 +1305,10 @@ class ReferenceToolGUI:
                     output_dir=gui_cfg["output"],
                     timeout=int(gui_cfg.get("timeout", 30)),
                     max_try=max(1, int(gui_cfg.get("retries", 1))),
-                    workers=int(gui_cfg.get("workers", 8)),
+                    workers=int(gui_cfg.get("workers", 16)),
                     publisher_workers=1,
-                    publisher_delay=1.5,
+                    publisher_delay=0.5,
+                    manifest_checkpoint=1,
                     cache_ttl_days=float(gui_cfg.get("cache_ttl_days", 30.0)),
                     progress_callback=lambda message: self.log_queue.put(f"[batch] {message}"),
                 )

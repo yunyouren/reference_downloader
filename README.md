@@ -38,10 +38,10 @@ GUI 和 DOCX 入口保留用于兼容特殊工作流，新功能应优先接入�
 
 ```powershell
 python batch_download.py --input papers.csv --cookies cookies.txt --output outputs/papers `
-  --workers 8 --publisher-workers 1 --publisher-delay 1.5
+  --workers 16 --publisher-workers 1 --publisher-delay 0.5
 ```
 
-标题检索可以并发，出版社 PDF 下载默认限为一个并发，避免 IEEE 限流。
+标题检索默认使用 16 个并发工作线程，下载已有间隔从 1.5 秒调整为 0.5 秒。出版社请求仍串行以降低 IEEE 限流风险。清单较大时会按批次原子保存进度，失败后可从最近检查点继续。
 结果写入 `download_manifest.csv`，检索结果写入 `candidate_cache.json`。
 没有 DOI 的条目会额外写入 `doi_review.csv`，其中的候选 DOI 需要人工确认后再回填到原始清单。
 清单支持常见中文表头，例如 `序号,年份,英文论文题目,DOI,作者`。缺少序号时按输入行生成，重复序号会自动加后缀，且已有 PDF 不会被覆盖。

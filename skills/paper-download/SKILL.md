@@ -64,7 +64,7 @@ CSV 至少包含 `title`，推荐包含 `index,year,title,doi,author`。JSON 可
 
 ```powershell
 python batch_download.py --input papers.csv --cookies cookies/ieee.json `
-  --output outputs/papers --workers 8 --publisher-workers 1 --publisher-delay 1.5
+  --output outputs/papers --workers 16 --publisher-workers 1 --publisher-delay 0.5
 ```
 
 批量下载支持断点续传。结果包括 `download_manifest.csv`、`candidate_cache.json` 和 `doi_review.csv`。没有 DOI 的所有条目都会进入人工复核清单，确认候选 DOI 后回填原始 CSV/JSON 再次运行。

@@ -190,6 +190,9 @@ def test_gui_routes_csv_to_batch_entry(monkeypatch, tmp_path: Path):
     instance.log_queue = SimpleNamespace(put=messages.append)
     instance._pipeline_runner({"input": str(paper_list), "output": str(tmp_path / "out"), "cookies": ""})
     assert called["path"] == paper_list
+    assert called["workers"] == 16
+    assert called["publisher_delay"] == 0.5
+    assert called["manifest_checkpoint"] == 1
     assert "__EXIT__:0" in messages
 
 
@@ -210,3 +213,26 @@ def test_gui_renders_structured_batch_progress():
     )
     assert "3/10" in instance.batch_detail_var.value
     assert "success=2" in instance.batch_detail_var.value
+
+
+def test_manifest_checkpoint_batches_writes_and_keeps_resume_data(tmp_path, monkeypatch):
+    input_path = tmp_path / "papers.csv"
+    input_path.write_text("index,title\n" + "".join(f"{i},Paper {i}\n" for i in range(1, 11)), encoding="utf-8")
+    monkeypatch.setattr(batch_download, "resolve_title", lambda *args, **kwargs: ["https://example.test/paper.pdf"])
+    calls = {"writes": 0}
+    original = batch_download.write_manifest
+    def tracked(path, rows):
+        calls["writes"] += 1
+        return original(path, rows)
+    def fake_download(session, candidates, directory, timeout, retries, **kwargs):
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "paper.pdf"
+        path.write_bytes(b"%PDF-1.4 local benchmark")
+        return path
+    monkeypatch.setattr(batch_download, "write_manifest", tracked)
+    monkeypatch.setattr(batch_download, "download_paper", fake_download)
+    output = tmp_path / "out"
+    assert batch_download.run_batch_download(input_path, output_dir=output, workers=4, manifest_checkpoint=4) == 0
+    assert calls["writes"] == 4
+    assert len(list(csv.DictReader((output / "download_manifest.csv").open(encoding="utf-8-sig")))) == 10
+    assert not list(output.glob("*.tmp"))

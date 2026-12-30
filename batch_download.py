@@ -18,6 +18,7 @@ from pathlib import Path
 
 from download_paper import (DEFAULT_USER_AGENT, download_paper, get_download_diagnostics,
                             make_session, resolve_doi, resolve_title)
+from core.pdf_files import atomic_write_text
 from core.version import __version__
 from src.lookup import parse_first_author_surname
 
@@ -185,14 +186,13 @@ def _cached_candidates(value: object, *, now: float, ttl_days: float) -> list[st
 
 
 def write_manifest(path: Path, rows: list[dict[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     fields = ["index", "year", "title", "doi", "candidate_dois", "status", "file", "reason", "diagnostics"]
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w", newline="", encoding="utf-8-sig") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
-    tmp.replace(path)
+    import io
+    handle = io.StringIO(newline="")
+    writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    atomic_write_text(path, "\ufeff" + handle.getvalue())
 
 
 def run_batch_download(
@@ -207,6 +207,7 @@ def run_batch_download(
     publisher_delay: float = 1.5,
     cache_ttl_days: float = 30.0,
     progress_callback=None,
+    manifest_checkpoint: int | None = None,
 ) -> int:
     """Run the batch workflow directly and return its process-style status."""
     from types import SimpleNamespace
@@ -350,14 +351,17 @@ def run_batch_download(
 
     active = load_items(Path(args.input))
     emit(f"batch_progress done=0 total={len(active)} success=0 already_exists=0 failed=0")
+    checkpoint_every = manifest_checkpoint or max(1, (len(active) + 255) // 256)
     rows = []
+    completed_count = 0
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futures = [pool.submit(process, raw) for raw in active]
         for future in as_completed(futures):
             row = future.result()
             rows.append(row)
-            rows.sort(key=lambda item: (int(item["index"]) if item["index"].isdigit() else 10**9, item["index"]))
-            write_manifest(manifest_path, rows)
+            completed_count += 1
+            if completed_count % checkpoint_every == 0 or completed_count == len(active):
+                write_manifest(manifest_path, rows)
             emit(f"{row['index']}: {row['status']}")
             with progress_lock:
                 progress_state["done"] += 1
@@ -372,9 +376,7 @@ def run_batch_download(
                 f"success={progress['success']} "
                 f"already_exists={progress['already_exists']} failed={progress['failed']}"
             )
-    cache_tmp = cache_path.with_suffix(cache_path.suffix + ".tmp")
-    cache_tmp.write_text(json.dumps(candidate_cache, ensure_ascii=False, indent=2), encoding="utf-8")
-    cache_tmp.replace(cache_path)
+    atomic_write_text(cache_path, json.dumps(candidate_cache, ensure_ascii=False, indent=2))
     write_manifest(manifest_path, rows)
     review_rows = [row for row in rows if not row.get("doi")]
     with review_path.open("w", newline="", encoding="utf-8-sig") as handle:
@@ -398,9 +400,9 @@ def main() -> int:
     parser.add_argument("--output", default="batch_papers")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--max-try", type=int, default=3)
-    parser.add_argument("--workers", type=int, default=8, help="Concurrent papers (default: 8)")
+    parser.add_argument("--workers", type=int, default=16, help="Concurrent papers (default: 16)")
     parser.add_argument("--publisher-workers", type=int, default=1, help="Concurrent publisher PDF downloads")
-    parser.add_argument("--publisher-delay", type=float, default=1.5, help="Seconds between publisher PDF downloads")
+    parser.add_argument("--publisher-delay", type=float, default=0.5, help="Seconds between publisher PDF downloads")
     parser.add_argument("--cache-ttl-days", type=float, default=30.0,
                         help="Days to reuse successful lookup candidates (0 disables expiry)")
     config_parser = argparse.ArgumentParser(add_help=False)
