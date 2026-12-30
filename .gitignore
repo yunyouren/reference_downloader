@@ -36,10 +36,14 @@ cookies/
 cookies.txt
 reference_tool.config.json
 domain_cookies.json
+config/batch_download.config.json
 .claude/settings.local.json
 
 # Generated outputs
 references_output*/
+outputs/papers/
+batch_papers/
+downloaded_paper/
 .test_artifacts/
 
 # Documents

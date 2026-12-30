@@ -1,31 +1,42 @@
+[CmdletBinding(PositionalBinding = $false)]
 param(
-  [Parameter(Mandatory = $true)]
   [string]$Cookies,
   [string[]]$Doi,
   [string]$Python = "python",
-  [switch]$Help
+  [switch]$Help,
+  [Parameter(ValueFromRemainingArguments = $true)]
+  [string[]]$Extra
 )
 
-$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-Push-Location $root
-$arguments = @("--cookies", $Cookies)
-foreach ($item in $Doi) {
-  $arguments += @("--doi", $item)
+$root = Split-Path -Parent $PSScriptRoot
+$venv = Join-Path $root ".venv/Scripts/python.exe"
+if (-not $PSBoundParameters.ContainsKey("Python") -and (Test-Path -LiteralPath $venv -PathType Leaf)) {
+  $Python = $venv
 }
-if ($Help) {
-  $arguments += "--help"
-}
-$source = Join-Path $root "check_cookie.py"
-$binary = Join-Path $root "check_cookie.exe"
-if (Test-Path $source) {
-  & $Python $source @arguments
-} elseif (Test-Path $binary) {
-  & $binary @arguments
-} else {
-  Write-Error "找不到 check_cookie.py 或 check_cookie.exe。"
+Push-Location -LiteralPath $root
+try {
+  if ($Help -or $Extra -contains "--help") {
+    $arguments = @("--help")
+  } else {
+    if (-not $Cookies) {
+      Write-Error "Supply -Cookies <path> or use -Help."
+      exit 2
+    }
+    $arguments = @("--cookies", $Cookies)
+    foreach ($item in $Doi) {
+      $arguments += @("--doi", $item)
+    }
+    if ($Extra) { $arguments += $Extra }
+  }
+  if (Test-Path -LiteralPath "./check_cookie.py" -PathType Leaf) {
+    & $Python "./check_cookie.py" @arguments
+  } elseif (Test-Path -LiteralPath "./check_cookie.exe" -PathType Leaf) {
+    & "./check_cookie.exe" @arguments
+  } else {
+    Write-Error "Cannot find check_cookie.py or check_cookie.exe."
+    exit 1
+  }
+  exit $LASTEXITCODE
+} finally {
   Pop-Location
-  exit 1
 }
-$exitCode = $LASTEXITCODE
-Pop-Location
-exit $exitCode

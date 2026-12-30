@@ -154,16 +154,18 @@ def lookup_crossref_doi_urls_by_title(
     if not response.ok:
         return []
 
-    urls: list[str] = []
+    ranked: list[tuple[float, str]] = []
     for item in response.json().get("message", {}).get("items", []):
         raw_titles = item.get("title") or []
         candidate_title = str(raw_titles[0] or "") if raw_titles else ""
-        if secondary_title_score(candidate_title, title) < 0.6:
+        score = secondary_title_score(candidate_title, title)
+        if score < 0.6:
             continue
         doi = str(item.get("DOI") or "").strip()
         if doi:
-            urls.append(f"https://doi.org/{quote(doi, safe='')}")
-    return unique_preserve_order(urls)
+            ranked.append((score, f"https://doi.org/{quote(doi, safe='')}"))
+    ranked.sort(key=lambda entry: entry[0], reverse=True)
+    return unique_preserve_order(url for _, url in ranked)
 
 
 # ---------------------------------------------------------------------------
@@ -502,7 +504,7 @@ def lookup_arxiv_pdf_urls_by_title(
         return []
     try:
         res = session.get(
-            "http://export.arxiv.org/api/query",
+            "https://export.arxiv.org/api/query",
             params={
                 "search_query": f'ti:\"{title}\"',
                 "start": 0,

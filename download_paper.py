@@ -15,8 +15,10 @@ import argparse
 import re
 import sys
 import threading
-import time
+from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Iterable, Iterator
 from urllib.parse import urlparse, quote
 
 import requests
@@ -37,10 +39,12 @@ from src.lookup import (
     unique_preserve_order,
 )
 from src.downloader import load_cookies_txt, make_session as make_download_session, merge_cookie_jars
-from core.pdf_files import is_readable_pdf, save_pdf_stream
+from core.pdf_files import file_sha256, is_readable_pdf, move_without_overwrite
 from core.verify import sanitize_filename_component
 from core.verify import assess_pdf
-from core.pdf_files import move_without_overwrite
+from core.runtime import RunCancelled, RunControl
+from core.http import parse_retry_after_seconds
+from core.urls import normalize_doi
 from core.html import extract_ieee_arnumber, extract_ieee_pdf_url
 from core.version import __version__
 
@@ -58,30 +62,64 @@ def get_download_diagnostics() -> list[dict[str, str]]:
     return list(getattr(_download_diagnostics, "rows", []))
 
 
-def _download_should_retry() -> bool:
-    rows = get_download_diagnostics()
-    if not rows:
-        return True
-    for row in rows:
-        code = row.get("status_code", "")
-        if row.get("error") or code in {"408", "425", "429"} or code.startswith("5"):
-            return True
-    return False
+def reset_download_diagnostics() -> None:
+    _download_diagnostics.rows = []
 
 
-def make_session(user_agent: str, cookies_path: Path | None = None) -> requests.Session:
+def diagnostic_url(url: str) -> str:
+    """Do not persist signed query strings, fragments or user information."""
+    try:
+        parts = urlparse(url)
+        host = parts.netloc.rsplit("@", 1)[-1]
+        return parts._replace(netloc=host, params="", query="", fragment="").geturl()
+    except ValueError:
+        return ""
+
+
+def http_failure(rows: list[dict[str, str]]) -> str:
+    """Classify publisher replies before treating a body as a login/error page."""
+    codes = {str(row.get("status_code", "")) for row in rows}
+    if codes & {"401", "403"}:
+        return "publisher_denied_access"
+    if codes & {"418", "429"}:
+        return "publisher_rate_limited"
+    if any(code.startswith("5") for code in codes):
+        return "publisher_unavailable"
+    if codes & {"408", "425"} or any(row.get("error") for row in rows):
+        return "network_error"
+    if codes & {"404", "410"}:
+        return "not_found"
+    if any(re.search(r"(?:/|\.)(?:login|log-in|signin|sign-in|authenticate)(?:[./]|$)",
+                     row.get("final_url") or "", flags=re.I) for row in rows):
+        return "login_page_returned"
+    return ""
+
+
+def _retry_delay(last: dict[str, str], attempt: int) -> float | None:
+    code = last.get("status_code", "")
+    if not (last.get("error") or code in {"408", "425", "429"} or code.startswith("5")):
+        return None
+    server = parse_retry_after_seconds(last.get("retry_after", ""))
+    return max(float(2 ** attempt), server or 0.0)
+
+
+def make_session(user_agent: str, cookies_path: Path | None = None, *,
+                 control=None, domain_limiter=None, api_limiter=None) -> requests.Session:
     jar = load_cookies_txt(cookies_path) if cookies_path else None
     return make_download_session(pool_size=16, user_agent=user_agent,
-                                 cookies_jar=merge_cookie_jars(jar, None))
+                                 cookies_jar=merge_cookie_jars(jar, None), control=control,
+                                 domain_limiter=domain_limiter, api_limiter=api_limiter)
 
 
 def _try_fetch_pdf(
     session: requests.Session,
     url: str,
     timeout: int,
+    *, diagnostics: list[dict[str, str]] | None = None,
 ) -> tuple[bytes | None, str, str]:
     """Accept only structurally readable PDFs, never trust a suffix or MIME type."""
-    diagnostics: list[dict[str, str]] = []
+    if diagnostics is None:
+        diagnostics = []
     _download_diagnostics.rows = diagnostics
 
     def fetch(candidate_url: str) -> tuple[bytes | None, str, str, bytes]:
@@ -98,23 +136,35 @@ def _try_fetch_pdf(
                     headers["Referer"] = url
             resp = session.get(candidate_url, timeout=timeout, stream=True,
                                allow_redirects=True, headers=headers)
-            if not resp.ok:
-                return None, "", "", b""
             ct = (resp.headers.get("content-type") or "").lower()
             final_url = resp.url or candidate_url
-            content = resp.content
-            diagnostics.append({
-                "url": candidate_url,
-                "final_url": final_url,
+            row = {
+                "url": diagnostic_url(candidate_url),
+                "final_url": diagnostic_url(final_url),
                 "status_code": str(resp.status_code),
                 "content_type": ct,
-                "pdf_header": "true" if is_readable_pdf(content) else "false",
-            })
+                "pdf_header": "false",
+            }
+            diagnostics.append(row)
+            retry_after = resp.headers.get("retry-after")
+            if retry_after:
+                row["retry_after"] = retry_after
+            if not resp.ok or resp.status_code != 200 or resp.headers.get("content-range"):
+                return None, final_url, ct, b""
+            content = resp.content
+            # requests returns decoded content. Content-Length applies to the
+            # transfer representation, so compare only uncompressed bodies.
+            length = resp.headers.get("content-length")
+            encoding = (resp.headers.get("content-encoding") or "identity").lower()
+            if length and encoding == "identity" and (not length.isdigit() or len(content) != int(length)):
+                row["error"] = "incomplete_response"
+                return None, final_url, ct, b""
             if is_readable_pdf(content):
+                row["pdf_header"] = "true"
                 return content, final_url, ct, content
             return None, final_url, ct, content
         except requests.RequestException as exc:
-            diagnostics.append({"url": candidate_url, "status_code": "", "error": type(exc).__name__})
+            diagnostics.append({"url": diagnostic_url(candidate_url), "status_code": "", "error": type(exc).__name__})
             return None, "", "", b""
         finally:
             if resp is not None:
@@ -131,7 +181,7 @@ def _try_fetch_pdf(
             base_url=final_url or url,
             arnumber=arnumber,
         )
-        if direct_pdf_url:
+        if direct_pdf_url and direct_pdf_url not in {url, final_url}:
             content, direct_final_url, direct_content_type, _ = fetch(direct_pdf_url)
             if content is not None:
                 return content, direct_final_url, direct_content_type
@@ -139,8 +189,10 @@ def _try_fetch_pdf(
         # IEEE sometimes omits the download URL from the HTML while accepting
         # the browser-style stampPDF endpoint for the same document.
         ieee_host = (urlparse(final_url or url).hostname or "").lower()
-        if ieee_host == "ieeexplore.ieee.org":
+        if ieee_host == "ieeexplore.ieee.org" and not http_failure(diagnostics[-1:]):
             stamp_url = f"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber={arnumber}"
+            if stamp_url in {url, direct_pdf_url, final_url}:
+                return None, "", ""
             content, stamp_final_url, stamp_content_type, _ = fetch(stamp_url)
             if content is not None:
                 return content, stamp_final_url, stamp_content_type
@@ -161,6 +213,7 @@ def _resolve_filename(url: str, content_type: str | None = None) -> str:
 
 def resolve_doi(session: requests.Session, doi: str, email: str, timeout: int) -> list[str]:
     """Resolve a DOI to candidate PDF URLs."""
+    doi = normalize_doi(doi)
     urls: list[str] = []
 
     # 1. Direct publisher template
@@ -169,7 +222,7 @@ def resolve_doi(session: requests.Session, doi: str, email: str, timeout: int) -
         urls.append(direct)
 
     # 2. Unpaywall OA
-    oa = lookup_unpaywall(session, doi, email=email, timeout=timeout)
+    oa = lookup_unpaywall(session, doi, email=email, timeout=timeout) if email else None
     if oa:
         urls.append(oa)
 
@@ -179,77 +232,121 @@ def resolve_doi(session: requests.Session, doi: str, email: str, timeout: int) -
     return unique_preserve_order(urls)
 
 
-def resolve_title(session: requests.Session, title: str, email: str, timeout: int) -> list[str]:
-    """Resolve a paper title to candidate PDF URLs using multiple sources."""
-    all_urls: list[str] = []
-
+def _title_candidates(session, title: str, email: str, timeout: int,
+                      control: RunControl) -> Iterator[str]:
+    """Stop calling metadata services as soon as a verified paper is found."""
     sources = [
-        ("crossref", lambda: lookup_crossref_doi_urls_by_title(session, title, timeout=timeout)),
-        ("arxiv", lambda: lookup_arxiv_pdf_urls_by_title(session, title, timeout=timeout)),
-        ("semantic_scholar", lambda: lookup_semanticscholar_pdf_urls_by_title(session, title, timeout=timeout)),
-        ("openalex", lambda: lookup_openalex_pdf_urls_by_title(session, title, timeout=timeout)),
-        ("unpaywall", lambda: lookup_unpaywall_by_title(session, title, email=email, timeout=timeout)),
-        ("europepmc", lambda: lookup_europepmc_pdf_urls_by_title(session, title, timeout=timeout)),
-        ("biorxiv", lambda: lookup_biorxiv_pdf_urls_by_title(session, title, timeout=timeout)),
+        lookup_crossref_doi_urls_by_title,
+        lookup_arxiv_pdf_urls_by_title,
+        lookup_semanticscholar_pdf_urls_by_title,
+        lookup_openalex_pdf_urls_by_title,
     ]
-
-    for name, fn in sources:
+    if email:
+        sources.append(lookup_unpaywall_by_title)
+    sources.extend([lookup_europepmc_pdf_urls_by_title, lookup_biorxiv_pdf_urls_by_title])
+    seen = set()
+    alternatives = []
+    for lookup in sources:
+        kwargs = {"email": email} if lookup is lookup_unpaywall_by_title else {}
         for attempt in range(2):
+            control.check()
             try:
-                result = fn()
-                all_urls.extend(result)
-                break
-            except Exception:
+                urls = lookup(session, title, timeout=timeout, **kwargs)
+            except RunCancelled:
+                raise
+            except (requests.RequestException, ValueError, OSError):
                 if attempt == 0:
-                    time.sleep(0.4)
+                    control.wait(0.4)
+                continue
+            # Give other sources a chance before spending a small candidate
+            # budget on several similar titles from the same search.
+            yielded = False
+            for url in urls:
+                if url and url not in seen:
+                    seen.add(url)
+                    if yielded:
+                        alternatives.append(url)
+                    else:
+                        yielded = True
+                        yield url
+            break
+    yield from alternatives
 
-    return unique_preserve_order(all_urls)
+
+def resolve_title(session: requests.Session, title: str, email: str, timeout: int,
+                  *, lazy: bool = False, control: RunControl | None = None) -> Iterable[str]:
+    urls = _title_candidates(session, title, email, timeout, control or RunControl())
+    return urls if lazy else list(urls)
+
+
+def _retain_for_review(path: Path, folder: Path, stem: str) -> Path:
+    digest = file_sha256(path)
+    target = folder / f"{stem}_{digest[:12]}.pdf"
+    if target.is_file() and file_sha256(target) == digest:
+        return target
+    return move_without_overwrite(path, target)
 
 
 def download_paper(
     session: requests.Session,
-    candidates: list[str],
+    candidates: Iterable[str],
     output_dir: Path,
     timeout: int,
     max_try: int = 5,
     *, expected_title: str = "", expected_doi: str = "", expected_year: int | None = None,
-    expected_surname: str = "",
+    expected_surname: str = "", control: RunControl | None = None, retries: int = 2,
+    review_root: Path | None = None, review_stem: str = "", publisher_gate=None,
 ) -> Path | None:
-    """Try candidates sequentially; save the first valid PDF found."""
-    tried = 0
-    for url in candidates:
-        tried += 1
-        if max_try > 0 and tried > max_try:
+    """Keep failed attempts and retained candidates separate from verified files."""
+    control = control or RunControl()
+    root = review_root or output_dir
+    diagnostics: list[dict[str, str]] = []
+    _download_diagnostics.rows = diagnostics
+    selected = islice(candidates, max_try) if max_try > 0 else candidates
+    for tried, url in enumerate(selected, 1):
+        control.check()
+        if tried > 1 and publisher_gate is None:
+            control.wait(0.3)
+        control.emit(f"  [{tried}] Trying: {diagnostic_url(url)[:100]}")
+        for retry in range(retries + 1):
+            control.check()
+            slot = publisher_gate.acquire("publisher", control.event) if publisher_gate else None
+            try:
+                content, final_url, content_type = _try_fetch_pdf(
+                    session, url, timeout, diagnostics=diagnostics)
+            finally:
+                if publisher_gate:
+                    publisher_gate.release(slot)
+            last = diagnostics[-1]
+            if content is None:
+                delay = _retry_delay(last, retry)
+                if retry >= retries or delay is None:
+                    break
+                control.wait(delay)
+                continue
+            # The very same bytes passed structural validation in _try_fetch_pdf.
+            # Inspect their identity before publishing any file to the user.
+            filename = _resolve_filename(final_url, content_type)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=output_dir, prefix=".paper-") as directory:
+                staged = Path(directory) / filename
+                staged.write_bytes(content)
+                decision = assess_pdf(
+                    out_file=staged, expected_title=expected_title,
+                    expected_dois=[expected_doi] if expected_doi else [], ref_year=expected_year,
+                    surname=expected_surname, verify_title_threshold=.65, verify_weights=None,
+                    check_identity=bool(expected_title or expected_doi), source_url=final_url)
+                last.update(outcome=decision.outcome, reason=decision.reason)
+                if decision.outcome == "downloaded_pdf":
+                    published = move_without_overwrite(staged, output_dir / filename)
+                    if review_root is None:
+                        control.emit(f"  -> Saved: {published}")
+                    return published
+                folder = "review_pdfs" if decision.outcome == "needs_review" else "rejected_pdfs"
+                retained = _retain_for_review(staged, root / folder, review_stem or staged.stem)
+                last["retained"] = retained.relative_to(root).as_posix()
+                control.emit(f"  -> Not confirmed as main text ({decision.reason}): {retained}")
             break
-
-        print(f"  [{tried}] Trying: {url[:100]}...")
-        for retry in range(3):
-            content, final_url, content_type = _try_fetch_pdf(session, url, timeout)
-            if content is not None:
-                filename = _resolve_filename(final_url, content_type)
-                if not filename.lower().endswith(".pdf"):
-                    filename = f"{filename}.pdf"
-                output_path = save_pdf_stream(output_dir / filename, [content])
-                if output_path is not None:
-                    decision = assess_pdf(out_file=output_path, expected_title=expected_title,
-                        expected_dois=[expected_doi] if expected_doi else [], ref_year=expected_year,
-                        surname=expected_surname, verify_title_threshold=.65, verify_weights=None,
-                        check_identity=bool(expected_title or expected_doi), source_url=final_url)
-                    if decision.outcome == "downloaded_pdf":
-                        print(f"  -> Saved: {output_path}")
-                        return output_path
-                    folder = "review_pdfs" if decision.outcome == "needs_review" else "rejected_pdfs"
-                    retained = move_without_overwrite(output_path, output_dir / folder / output_path.name)
-                    print(f"  -> Not confirmed as main text ({decision.reason}): {retained}")
-            if retry < 2 and _download_should_retry():
-                time.sleep(1.0 * (2 ** retry))
-            else:
-                break
-
-        # Brief pause between candidates
-        if tried < min(max_try, len(candidates)):
-            time.sleep(0.3)
-
     return None
 
 
@@ -273,17 +370,17 @@ def main():
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    candidates: list[str] = []
+    candidates: Iterable[str] = []
 
     if args.doi:
+        args.doi = normalize_doi(args.doi)
         print(f"Resolving DOI: {args.doi}")
         candidates = resolve_doi(session, args.doi, args.unpaywall_email, args.timeout)
         print(f"  {len(candidates)} candidate(s) found")
 
     elif args.title:
         print(f"Searching by title: {args.title}")
-        candidates = resolve_title(session, args.title, args.unpaywall_email, args.timeout)
-        print(f"  {len(candidates)} candidate(s) found from APIs")
+        candidates = resolve_title(session, args.title, args.unpaywall_email, args.timeout, lazy=True)
 
     elif args.url:
         candidates = [args.url]

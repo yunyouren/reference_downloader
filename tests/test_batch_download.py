@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import csv
 import json
+import threading
 from types import SimpleNamespace
 from pathlib import Path
 
 import batch_download
+from test_download_reliability import pdf_bytes
 
 
 def test_load_items_supports_csv_and_json(tmp_path: Path):
@@ -56,7 +58,7 @@ def test_batch_download_writes_manifest_and_resumes(tmp_path: Path, monkeypatch)
         calls["download"] += 1
         output_dir.mkdir(parents=True, exist_ok=True)
         path = output_dir / "paper.pdf"
-        path.write_bytes(b"%PDF-1.4 offline test")
+        path.write_bytes(pdf_bytes("Test Paper"))
         return path
 
     monkeypatch.setattr(batch_download, "resolve_title", fake_lookup)
@@ -187,12 +189,14 @@ def test_gui_routes_csv_to_batch_entry(monkeypatch, tmp_path: Path):
 
     monkeypatch.setattr(reference_tool_gui, "run_batch_download", fake_batch)
     instance = reference_tool_gui.ReferenceToolGUI.__new__(reference_tool_gui.ReferenceToolGUI)
+    instance._stop_requested = threading.Event()
     instance.log_queue = SimpleNamespace(put=messages.append)
     instance._pipeline_runner({"input": str(paper_list), "output": str(tmp_path / "out"), "cookies": ""})
     assert called["path"] == paper_list
     assert called["workers"] == 16
     assert called["publisher_delay"] == 0.5
-    assert called["manifest_checkpoint"] == 1
+    assert called["cancel_event"] is instance._stop_requested
+    assert called["max_try"] == 3 and called["retries"] == 1
     assert "__EXIT__:0" in messages
 
 
@@ -207,6 +211,7 @@ def test_gui_renders_structured_batch_progress():
 
     instance = reference_tool_gui.ReferenceToolGUI.__new__(reference_tool_gui.ReferenceToolGUI)
     instance.batch_detail_var = Holder()
+    instance.lang_var = SimpleNamespace(get=lambda: "en")
     instance._tr = lambda key: "Batch progress"
     instance._handle_batch_progress(
         "[batch] batch_progress done=3 total=10 success=2 already_exists=1 failed=0"
@@ -224,7 +229,7 @@ def test_manifest_checkpoint_batches_writes_and_keeps_resume_data(tmp_path, monk
     def tracked(path, rows):
         calls["writes"] += 1
         return original(path, rows)
-    def fake_download(session, candidates, directory, timeout, retries, **kwargs):
+    def fake_download(session, candidates, directory, timeout, max_try, **kwargs):
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / "paper.pdf"
         path.write_bytes(b"%PDF-1.4 local benchmark")
@@ -233,6 +238,6 @@ def test_manifest_checkpoint_batches_writes_and_keeps_resume_data(tmp_path, monk
     monkeypatch.setattr(batch_download, "download_paper", fake_download)
     output = tmp_path / "out"
     assert batch_download.run_batch_download(input_path, output_dir=output, workers=4, manifest_checkpoint=4) == 0
-    assert calls["writes"] == 4
+    assert calls["writes"] == 3  # 4, 8 and 10 rows complete, no duplicate final write.
     assert len(list(csv.DictReader((output / "download_manifest.csv").open(encoding="utf-8-sig")))) == 10
     assert not list(output.glob("*.tmp"))

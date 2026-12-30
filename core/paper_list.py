@@ -11,7 +11,9 @@ _HEADERS = {
 
 
 def parse_paper_list(text: str) -> list[dict[str, str]]:
-    lines = [line.strip().rstrip("\\").rstrip() for line in text.lstrip("\ufeff").splitlines() if line.strip()]
+    # Leading/trailing tabs represent empty Excel cells (often index or DOI).
+    lines = [line.strip(" ").rstrip("\\").rstrip(" ")
+             for line in text.lstrip("\ufeff").splitlines() if line.strip()]
     if not lines:
         raise ValueError("清单为空 / Paper list is empty")
     delimiter = "\t" if "\t" in lines[0] else ","

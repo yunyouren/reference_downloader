@@ -1,365 +1,96 @@
-# Reference Tool
+# Reference Downloader
 
-学术论文下载工具集。支持两种模式：从 PDF 批量提取并下载参考文献，以及通过 DOI/标题/URL 快速下载单篇论文。
+整理参考文献、查找开放全文、下载并核对 PDF。可以把任务交给 AI，也可以在本机独立运行桌面版。
 
-## 第一次使用
+发布包分开提供。仓库推送后的构建通过时，可在 GitHub Actions 对应运行的 Artifacts 中按需选择 `paper-download.zip` 或 `ReferenceTool_Release.zip`。也可以直接从源码使用。
 
-**Windows 源码用户**先双击 `Setup.cmd` 安装依赖，完成后双击 `Start GUI.cmd`。需要 Python 3.10 或更新版本，安装只使用项目的 `.venv` 环境。
+## 交给 AI
 
-1. 点击“粘贴论文清单”，每行一个标题，或者直接粘贴 Excel 的序号、年份、英文论文题目列，保存为 JSON。也可以选择已有的 PDF、CSV 或 JSON。
-2. 选择结果保存目录。需要 IEEE 机构权限时，点击“打开浏览器并提取 Cookie”，在弹出的专用浏览器完成登录。
-3. 点击“运行”，在日志和摘要中查看进度。完成后点击打开输出目录，核对下载清单和需要人工复核的条目。
+只需 [paper-download/SKILL.md](skills/paper-download/SKILL.md)。将 `paper-download` 文件夹复制到 AI 支持的技能目录。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
 
-下载、重试和检查完成前，请保持登录浏览器打开。登录成功并不保证拥有每篇论文的全文权限。
+把清单或附件交给 AI，直接说出需要的结果。
 
-常用操作默认可见，其余参数在“高级设置与帮助”中。AI 用户直接使用 [paper-download Skill](skills/paper-download/SKILL.md)。已打包的 Windows 版本运行 `ReferenceTool.exe`，无需执行源码安装脚本。
+> 整理下面的论文清单，保留我的编号。查找并下载可公开获取的全文，以“编号_题名.pdf”命名。检查 PDF 正文和题名，区分预印本与正式版。重复论文只下载一次，交付结果表和待复核项。
 
-## 推荐入口
+AI 可以直接整理文本。需要联网或批处理时，AI 根据当前环境自行编写并运行代码。Skill 没有安装步骤或项目运行依赖。能否实际取得文件取决于当前会话的联网、代码执行、文件读写能力与文献访问权限。仅做清单整理时可以离线完成。[查看独立验证方法](docs/skill_validation.md)
 
-- `download_paper.py` 用于下载单篇论文。
-- `batch_download.py` 用于下载 CSV 或 JSON 清单，支持断点续传和 `download_manifest.csv`。
-- `check_cookie.py` 用于检查 IEEE Cookie 是否能取得有效 PDF，不会输出 Cookie 内容。
-- `browser_cookie_bridge.py` 用于自动打开专用 Chrome/Edge、等待 IEEE 登录并提取 Cookie。
-- `reference_tool.py` 用于从源论文 PDF 提取参考文献并下载。
+## 自己用桌面版
 
-## 两个独立使用面
+- **Windows 发布包**解压 `ReferenceTool_Release.zip` 后双击 `ReferenceTool.exe`，无需安装 Python。
+- **Windows 源码**需要 Python 3.10 或更新版本。首次双击 `Setup.cmd`，完成后双击 `Start GUI.cmd`。安装使用项目内的 `.venv`。
+- **其他系统**在支持 Tk 的 Python 环境中安装 `python -m pip install ".[all]"`，运行 `python -m gui`。
 
-项目分成两个可以独立使用的入口，共享 `core/`、`src/` 和 `site_handlers/` 底层代码。
+首次体验可选 [两篇公开预印本](config/papers.example.csv)，不需要登录。选择一个可写的输出目录，点击“运行”，完成后打开输出目录核对 `download_manifest.csv`。再次运行同一清单会复查并复用已验证的文件。
 
-- **AI Skill**：安装 [`skills/paper-download/SKILL.md`](skills/paper-download/SKILL.md) 即可获得任务流程、清单处理和结果复核指导。AI 可直接整理文本，实际需要下载时按当前会话能力自行编写并运行合适的代码。已有 CLI、GUI 或连接器可以选用，但都不是 Skill 的前提。Claude 兼容路径见 [`.claude/skills/paper-download/skill.md`](.claude/skills/paper-download/skill.md)，验证场景见 [`docs/skill_validation.md`](docs/skill_validation.md)。
-- **独立 GUI**：运行 `python -m gui`，或直接运行 `reference_tool_gui.py`。Windows 用户可以使用打包后的 `ReferenceTool.exe`，不需要 AI 环境。
+也可以点“粘贴论文清单”，每行放一个题名，或直接粘贴 Excel 里的序号、年份和英文论文题目三列。选择源论文 PDF 会提取其中的参考文献。更多操作见 [桌面版指南](gui/README.md)。
 
-GUI 和 CLI 使用同一套下载引擎、Cookie 格式和批量入口，因此两种工具的结果可以互相接续。Skill 本身不安装或启动工具，也不授予 AI 网络或代码执行权限。实际浏览器登录仍由用户手动完成，账号和全文权限不会随 Skill 提供。
+**使用机构权限时**请自行登录。下载、重试和复核完成前，保持登录窗口打开且不要退出账号。会话仍可能过期，登录成功也不代表有每篇论文的全文权限。请勿将登录凭据发到聊天、日志或仓库。[查看权限与故障说明](docs/cookies_setup_guide.md)
 
-公共的 HTTP、检索、PDF 校验和站点处理代码统一放在 `core/`、`src/` 和 `site_handlers/`。
-GUI 和 DOCX 入口保留用于兼容特殊工作流，新功能应优先接入上述公共模块。
+## 清单与结果
 
-### 批量下载
+CSV 用 UTF-8 编码。支持中英文表头，题名必填，序号、年份、作者和 DOI 选填。含逗号的题名用双引号包住。JSON 可以是对象数组或 `{"papers": [...]}`。
 
-```powershell
-python batch_download.py --input papers.csv --cookies cookies.txt --output outputs/papers `
-  --workers 16 --publisher-workers 1 --publisher-delay 0.5
+```csv
+序号,年份,英文论文题目,DOI
+1,2018,Koopman Operator-Based Finite-Control-Set Model Predictive Control for Electrical Drives,10.48550/arXiv.1804.00854
+2,2018,Deep Learning-Based Model Predictive Control for Resonant Power Converters,
 ```
 
-标题检索默认使用 16 个并发工作线程，下载已有间隔从 1.5 秒调整为 0.5 秒。出版社请求仍串行以降低 IEEE 限流风险。清单较大时会按批次原子保存进度，失败后可从最近检查点继续。
-结果写入 `download_manifest.csv`，检索结果写入 `candidate_cache.json`。
-没有 DOI 的条目会额外写入 `doi_review.csv`，其中的候选 DOI 需要人工确认后再回填到原始清单。
-清单支持常见中文表头，例如 `序号,年份,英文论文题目,DOI,作者`。缺少序号时按输入行生成，重复序号会自动加后缀，且已有 PDF 不会被覆盖。
+| 清单任务产物 | 如何使用 |
+| --- | --- |
+| `download_manifest.csv` | 按输入顺序核对状态、文件路径、SHA-256、来源和失败原因 |
+| `doi_review.csv` | 查看原始清单缺少 DOI 的条目，核实候选后再回填 |
+| `review_pdfs/` | 检查扫描件、身份不确定或正文证据不足的文件 |
+| `rejected_pdfs/` | 查看被识别为附件、预览或题名不符的候选 |
+| `candidate_cache.json` | 复用成功的候选地址，失效时可继续检索 |
 
-也可以使用配置文件运行：
+`success` 表示本次核验通过，`already_exists` 表示复用，`needs_review` 需要人工判断，`failed` 表示未取得符合条件的文件，`not_attempted` 表示尚未完成。重复项各保留一行，可能共用同一个 PDF。缺少序号时按行编号，重复序号会加后缀。
+
+使用“停止并保存”后，选择原清单与同一输出目录继续。续跑按论文逐项检查题名、DOI、年份、作者、路径、可读性及摘要。更换任务建议使用新目录，每个目录保留一份当前清单。自动核验有误差，扫描件和版本差异需要人工复核。
+
+## 脚本与开发
+
+以下内容仅供使用 Python 项目的人。核心依赖为 `requests` 和 `pypdf`，按需安装 PDF 解析、DOCX、浏览器或进度条扩展。
 
 ```powershell
+python -m pip install .
 python batch_download.py --config config/batch_download.config.example.json
+python batch_download.py --input papers.csv --output outputs/papers
+python download_paper.py --doi 10.48550/arXiv.1804.00854 --output outputs/papers
 ```
 
-配置文件可以提供 `input`，命令行参数会覆盖同名配置。程序会在联网前检查输入文件、超时、并发和缓存有效期，错误会直接指出字段和原因。
+[示例配置](config/batch_download.config.example.json) 中的相对路径从配置文件所在目录解析。命令行参数优先。运行示例会访问公开来源，结果写入 `outputs/papers`。
 
-### Cookie 检查
+| 用途 | 安装后命令 | 可选参数 |
+| --- | --- | --- |
+| 单篇 | `paper-download` | `--doi`、`--title`、`--url` 三选一 |
+| 清单 | `reference-batch` | `--input` 或 `--config`，另可选 `--output` |
+| PDF 参考文献 | `reference-tool` | `--input source.pdf`，加 `--no-download` 仅提取 |
+| DOCX 参考文献 | `reference-docx` | `--input source.docx`，需要 `.[docx]` |
+| 桌面版 | `reference-tool-gui` | 需要 Tk，建议使用 `.[all]` |
+
+清单参数 `--max-try` 控制每篇最多尝试几个候选地址，`--retries` 控制单个地址遇到临时故障时的重试次数。`--workers` 控制并行处理的论文数，`--publisher-workers` 和 `--publisher-delay` 分别限制下载并发与间隔。缺少 DOI 时可选 `--unpaywall-email`。如遇限流，降低频率并遵守站点的等待提示。
+
+清单命令全部完成返回 `0`，有失败或待复核返回 `1`，输入或配置错误返回 `2`，主动停止返回 `130`。源 PDF 任务另写 `numbered_references.md`、`references.csv`、`references.json` 和 `downloads/`。可通过各命令的 `--help` 查看详细选项。
+
+### 验证与打包
 
 ```powershell
-python check_cookie.py --cookies cookies.txt `
-  --doi 10.1109/TPEL.2022.3192052 `
-  --doi 10.1109/TIE.2025.3603071
+python -m pip install -e ".[test,all,build]"
+python -m pytest -q
+python -m pip check
+python -m build
 ```
 
-退出码为 0 表示测试 DOI 成功取得可解析 PDF。默认输出 JSON，人工查看可以加 `--format text`。联网测试产物集中放在 `.test_artifacts/`，不作为正式输出。
+只打包 Skill 时，在源码根目录运行 `python -I -S scripts/build_exe.py --skill-only` 即可，生成 `dist/paper-download.zip`。不需要安装项目或打包依赖。
 
-使用机构 Cookie 时，先在浏览器完成登录并导出 Cookie。下载、重试、Cookie 检查和人工复核完成前，保持浏览器登录状态和浏览器窗口打开。浏览器关闭或登录态失效后，Cookie 文件仍在磁盘上也可能无法继续访问付费全文。
-
-### 自动打开浏览器并提取 IEEE Cookie
-
-工具会启动一个独立的、可见的 Chrome/Edge 配置目录。你在浏览器中手动完成 IEEE 或学校机构登录，工具会检测登录状态并只导出 IEEE 域名 Cookie。密码、验证码和日常浏览器的 Cookie 不会被工具读取。
+在 Windows 的干净源码目录中构建并核验桌面版。
 
 ```powershell
-python browser_cookie_bridge.py --output cookies/ieee.json
-# 安装后的命令行入口
-reference-browser-cookies --output cookies/ieee.json
-# 源码目录也可以使用 PowerShell 包装脚本
-.\scripts\run_browser_cookie_bridge.ps1 -Output cookies/ieee.json
-```
-
-登录和后续下载期间，保持工具打开的浏览器窗口、IEEE 页面和登录状态不要关闭。浏览器会留在后台供后续下载和重试使用。专用配置目录默认位于用户目录下的 `.reference_downloader/browser_profiles/`，下次运行会优先连接同一会话。需要连接已经以远程调试模式启动的浏览器时，可以指定 `--port 9222`。
-
-GUI 中的“打开浏览器并提取 Cookie”按钮使用相同功能。成功后会自动把 Cookie 路径填回 GUI，不需要手工复制路径。
-
-## 两种使用方式
-
-| | `download_paper.py` | `reference_tool.py` |
-|---|---|---|
-| 输入 | DOI / 标题 / URL | 源论文 PDF |
-| 流程 | 多源搜索 → 直接下载 | 提取参考文献 → 批量下载 |
-| 适用 | "帮我把这篇下回来" | "把这篇引用的文献都下了" |
-| 技能 | `/paper-download` | `paper-download` |
-
-## 功能特点
-
-- **多源解析**：出版商直链模板（23家）、Unpaywall OA、arXiv、Semantic Scholar、OpenAlex、Europe PMC
-- **多格式引用解析**：数字编号 `[1]`、`1.`、`(1)` 及 APA/MLA 风格
-- **并发下载**：多线程 + 连接池复用 + 域名限速
-- **二次检索**：Crossref / OpenAlex DOI/URL 反查失败条目
-- **PDF 校验重命名**：下载后验证标题匹配，按论文标题重命名
-- **站点适配**：Springer、IEEE 等站点 HTML 解析器
-- **机构访问**：Cookies 复用机构登录态下载付费内容
-- **断点续传**：中断后继续下载
-- **图形界面**：Windows GUI 无需命令行
-- **单元测试与离线下载回归测试**：覆盖参考文献解析、下载校验、续传、Cookie 路由和文件保存
-
-## 下载可靠性与续传说明
-
-- 单篇、批量及 IEEE/Springer/中文期刊站点下载都检查 PDF 文件头和可解析的页面结构；登录页、伪装的 PDF 响应和损坏文件不会仅凭网址后缀或响应类型被当作成功。
-- PDF 先写临时文件，校验后保存。同名文件使用 `_2`、`_3` 等后缀，不直接覆盖旧文件；批量下载保留原参考文献编号。
-- `saved_landing_url` 只表示保存了网页线索，不表示正文下载完成。再次运行会重试；启用 `--secondary-lookup` 时也会继续检索这些条目。
-- 续传同时检查参考文献编号和身份：优先 DOI，否则完整引用文本；不能只凭 `001*.pdf` 判断完成。旧清单缺少身份或准确文件路径时会安全地重新尝试，不删除旧 PDF。建议每篇来源论文使用独立输出文件夹。
-- 新的 `references.json` 会为已保存的 PDF 记录 `file_sha256`，续传时检测文件是否改变。旧清单没有哈希时仍可通过身份与结构检查恢复。
-- 域名配置的 Cookie 与全局 Cookie 在首轮和二次检索中统一使用，由请求库按 Cookie 的域名、路径和 Secure 属性选择，支持 DOI 跳转到出版社。无域名的 Cookie 不会加入请求。Cookie 仍需有效，且机构本身必须有对应资源的权限。
-- 单条任务异常会记录在条目说明与下载日志中，其他条目继续处理。JSON、Markdown 和 CSV 清单采用临时文件替换，避免普通写入失败留下半份清单。
-
-### 第二轮改进
-
-- 题名拼接支持跨行、单独换行的连字符、HTML 实体和连字；结合正文首页 DOI、专利公开编号确认身份，不把参考文献列表中的编号当成本篇身份。拼写容错需要独立作者/年份证据；数值或标识冲突进入待复核，并未降低全局匹配阈值。
-- 正文类型与文献身份分开检查。明显的补充材料、预览、仅摘要文件不算正文成功；扫描件、空白件或证据不足的文件保留在 `review_pdfs` 并标记 `needs_review`。所引来源明确为演讲/教程时，允许对应的原始演讲 PDF。
-- 二次检索分阶段进行，取得通过校验的正文就停止。按文献线索选择生物医学、化学、图书等专门来源，避免每条引用都查询全部服务。同一轮不会反复尝试已经检查过的候选地址。
-- 来源级缓存默认保存 7 天的有效结果、15 分钟的空结果；授权失败、限流、网络及 JSON 解析异常不会当作“没找到全文”写入缓存。缓存保存在输出目录下 `cache/secondary_lookup_cache.json`，空配置仍可关闭缓存。
-- 每完成一条即保存独立状态快照和日志，已完成 PDF 的哈希在同一次检查点写入中复用，避免每次重读全部文件。硬关闭后可恢复最后成功写入的完整条目；在途条目可重试。
-- GUI 实时接收进度回调，不再全局重定向标准输出。停止按钮取消后续提交，并中断限速/退避等待；当前网络读取可能需要返回或超时后才能结束。状态会区分“正在停止”“已停止”和运行错误。
-- 批量请求限速覆盖实际跳转主机及站点内部请求，请求体读完或关闭才释放并发名额。下载落盘、校验后的重命名及移动都使用拒绝覆盖的发布方式；Windows 并发重名不再依赖占位文件再替换。
-- JSON/CSV 增加 `document_kind`、`verification_reason`、`verification_version`、`identity_checked`，便于追溯判断依据。旧记录或此前关闭身份校验的记录，在启用校验后会重新检查，不静默沿用旧成功状态。
-
-**边界：** 文献身份和正文分类仍是保守的自动判断，不保证所有出版格式均能正确识别；OCR 尚未接入，疑似扫描件需人工复核。直接 URL 模式未提供题名或 DOI 时，无法与另一份引用信息交叉核对。关闭题名核验不等于关闭正文类型检查。此次没有增加并发数量，也没有进行出版社联网测速。
-
-详见 [第二轮修复说明](docs/reliability-second-round.md)。
-
-离线验证：
-
-```bash
-python -m pytest tests -q
-```
-
-新增回归测试使用虚构 Cookie、模拟响应和本地 PDF，不需要真实登录凭证。
-
-## 快速开始
-
-### 安装依赖
-
-```bash
-# 核心单篇与清单批量下载
-pip install .
-
-# 完整 GUI、DOCX、浏览器桥接与 PDF 解析功能
-pip install ".[all]"
-
-# 开发和回归测试
-pip install -e ".[test,all]"
-
-# 从 requirements 文件安装核心依赖或完整功能
-pip install -r requirements.txt
-pip install -r requirements-full.txt
-```
-
-安装后可以直接使用这些命令，不必记住脚本文件名：
-
-```bash
-paper-download --help
-reference-batch --help
-reference-check-cookie --help
-reference-browser-cookies --help
-reference-tool-gui
-```
-
-配置文件中的相对路径以配置文件所在目录为基准。命令行参数仍以当前终端目录为基准，且会覆盖同名配置项。
-
-构建 Windows 可执行文件时再安装构建依赖：
-
-```bash
-pip install -r requirements-build.txt
 python scripts/build_exe.py --all
+python scripts/verify_release.py
 ```
 
-### 单篇下载（快速）
+核验会执行四个控制台程序的帮助命令，检查文件清单和摘要，生成 `dist/ReferenceTool_Release.zip`。发布目录请与日常使用目录分开，核验遇到清单以外的文件会停止打包。
 
-```bash
-# 通过 DOI
-python download_paper.py --doi "10.1007/s11071-021-06487-3" --output pdfs/
-
-# 通过标题
-python download_paper.py --title "Neural ODE for Power Converter" --output pdfs/
-
-# 通过 URL
-python download_paper.py --url "https://arxiv.org/pdf/2301.00001.pdf" --output pdfs/
-
-# 带机构 Cookies 下载付费论文
-python download_paper.py --doi "10.1109/TPEL.2023.1234567" --cookies cookies/ieee.txt --output pdfs/
-```
-
-### 批量引用下载
-
-```bash
-python reference_tool.py --input "你的论文.pdf" --output references_output
-```
-
-推荐参数：
-
-```bash
-python reference_tool.py --input "你的论文.pdf" --output references_output \
-    --workers 12 --secondary-lookup --skip-doi --max-candidates-per-item 2 --retries 1
-```
-
-### 图形界面
-
-```bash
-python reference_tool_gui.py
-# 或
-python -m gui
-```
-
-GUI 选择 CSV/JSON 时直接调用 `batch_download.py` 的批量 API，状态栏会显示完成数、成功数、已存在数和失败数，不需要启动额外的子进程。
-
-## 输出文件
-
-### 单篇下载
-
-```
-pdfs/
-└── paper.pdf              # 下载的 PDF 文件
-```
-
-### 批量下载
-
-```
-references_output/
-├── numbered_references.md   # 编号参考文献列表
-├── references.csv           # 结构化表格（含状态）
-├── references.json          # 结构化 JSON
-├── download_log.csv         # 下载尝试日志
-└── downloads/
-    ├── meta/                # 条目原文
-    ├── verified_pdfs/       # 校验通过的 PDF
-    ├── mismatch_pdfs/       # 校验不通过的 PDF
-    ├── review_pdfs/         # 扫描件、身份/正文证据不足，待人工复核
-    └── landing_urls/        # 落地页链接
-```
-
-## 常用参数
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `--workers` | 并发线程数 | 8 |
-| `--timeout` | HTTP 超时（秒） | 20 |
-| `--retries` | 重试次数 | 1 |
-| `--secondary-lookup` | 启用二次检索 | false |
-| `--verify-title-rename` | 校验并按标题重命名 | true |
-| `--no-verify-title-rename` | 关闭标题校验重命名 | — |
-| `--pdf-parser` | PDF 解析器 (pypdf/pdfplumber) | pdfplumber |
-| `--resume` | 断点续传 | true |
-| `--skip-doi` | 跳过 DOI 直连 | false |
-| `--unpaywall-email` | Unpaywall API 邮箱 | 空 |
-
-## 机构 Cookies
-
-通过 Cookies 复用机构登录态下载付费内容：
-
-1. 浏览器登录机构图书馆
-2. 导出 Cookies（JSON 或 Netscape 格式）到 `cookies/`
-3. 配置 `domain_cookies.json`：
-
-```json
-{
-  "link.springer.com": {
-    "cookies_path": "cookies/springer.json",
-    "description": "学校图书馆 - Springer"
-  }
-}
-```
-
-首次配置可以复制 [`config/domain_cookies.example.json`](config/domain_cookies.example.json) 到输出目录并改名为 `domain_cookies.json`，再把路径改成实际 Cookie 文件。示例不含任何凭据。
-
-详细说明见 [docs/cookies_setup_guide.md](docs/cookies_setup_guide.md)。
-
-## 目录结构
-
-```
-.
-├── download_paper.py               # 单篇快速下载
-├── reference_tool.py               # 命令行主程序（参考文献批量下载）
-├── reference_tool_gui.py           # GUI 主程序
-├── browser_cookie_bridge.py        # 浏览器登录与 Cookie 提取入口
-├── gui/                            # 独立 GUI 模块入口（python -m gui）
-├── core/browser_cookies.py         # Chrome/Edge DevTools Cookie 桥接
-├── skills/paper-download/          # AI 使用的完整 Skill
-├── archive/legacy/                 # 兼容入口说明
-├── src/
-│   ├── models.py                   # 数据模型（ReferenceItem, PipelineConfig 等）
-│   ├── parsers.py                  # PDF 引用解析
-│   ├── candidates.py               # URL 候选生成与站点适配
-│   ├── lookup.py                   # 20 个 API 查找函数
-│   ├── _doi_templates.py           # DOI 前缀 → 出版商 PDF URL 映射
-│   ├── downloader.py               # 下载管线
-│   ├── output.py                   # 输出写入（Markdown/CSV/JSON）
-│   └── interactive_ui.py           # 交互式终端 UI
-├── core/
-│   ├── http.py
-│   ├── html.py
-│   ├── urls.py
-│   └── verify.py
-├── site_handlers/
-│   ├── registry.py
-│   ├── springer.py
-│   ├── ieee.py
-│   └── domain_analyzer.py
-├── tests/                          # 单元测试和离线批量回归测试
-├── docs/
-├── cookies/                        # 机构 Cookies（不入 git）
-└── dist/                           # 打包输出（不入 git）
-```
-
-## 开发
-
-### 运行测试
-
-```bash
-python -m pytest tests/ -v
-# 覆盖率
-python -m pytest tests/ -q --cov=src --cov-report=term-missing
-```
-
-项目包含离线回归测试和 GitHub Actions。联网下载仍取决于 Cookie 有效期、机构权限和出版社限流策略，CI 不使用真实 Cookie。
-
-### 添加新 DOI 模板
-
-编辑 `src/_doi_templates.py`：
-
-```python
-DOI_URL_TEMPLATES: list[tuple[str, str]] = [
-    # prefix → template, {doi} or {suffix} placeholder
-    ("10.1007/", "https://link.springer.com/content/pdf/{doi}.pdf"),
-    # ...
-]
-```
-
-### 添加新查找源
-
-在 `src/lookup.py` 中添加函数：
-
-```python
-def lookup_example_pdf_urls_by_title(
-    session: requests.Session, expected_title: str, timeout: int
-) -> list[str]:
-    """通过标题搜索 Example API 获取 PDF 链接。"""
-    ...
-```
-
-## 许可证
-
-MIT License
-
-
-### 浏览器登录与权限验证的区别
-
-浏览器桥接只在 HTTPS IEEE Xplore 页面出现明确退出登录标记且存在 IEEE Cookie 时导出。
-匿名菜单、页面跳转或 Cookie 变化不会单独触发成功。结果中的 `full_text_access` 为 `not_checked`，
-导出后仍需使用 `check_cookie.py` 对你有权限的测试论文检查全文访问。
-登录超时不会覆盖已有 Cookie。部分机构登录界面没有明确标记时可能无法自动识别，可以继续使用浏览器扩展手动导出。
-
-GUI 未指定 Cookie 文件时保存到用户目录的 `.reference_downloader/cookies/ieee.json`。
-显式指定的相对路径按当前工作目录解析。浏览器会话按浏览器选项和 profile 隔离，登录完成前后均应保持窗口打开。
-发布构建只包含示例配置，不自动携带本地 `domain_cookies.json`。
+[MIT 许可证](LICENSE)

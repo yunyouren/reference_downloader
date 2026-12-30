@@ -9,7 +9,10 @@ from typing import Callable
 
 from core.cookies import cookie_recommendation, inspect_cookie_file
 from core.version import __version__
-from download_paper import DEFAULT_USER_AGENT, _try_fetch_pdf, get_download_diagnostics, make_session
+from download_paper import (
+    DEFAULT_USER_AGENT, _try_fetch_pdf, diagnostic_url, get_download_diagnostics,
+    http_failure, make_session, reset_download_diagnostics,
+)
 
 
 DEFAULT_TEST_DOI = "10.1109/TPEL.2022.3192052"
@@ -23,13 +26,13 @@ def _diagnostic_reason(result: dict, cookie_report: dict) -> str:
     if result["valid"]:
         return "pdf_access_ok"
     diagnostics = result.get("diagnostics") or []
-    status_codes = {str(row.get("status_code", "")) for row in diagnostics}
+    failure = http_failure(diagnostics)
+    if failure:
+        return failure
     observed_urls = [str(result.get("final_url") or "")] + [
         str(row.get("final_url") or "") for row in diagnostics
     ]
     final_url = " ".join(observed_urls).lower()
-    if status_codes & {"401", "403"}:
-        return "publisher_denied_access"
     if "login" in final_url or "signin" in final_url or "authenticate" in final_url:
         return "login_page_returned"
     if int(cookie_report.get("active_entries", 0)) == 0:
@@ -38,10 +41,6 @@ def _diagnostic_reason(result: dict, cookie_report: dict) -> str:
         if any("text/html" in str(row.get("content_type") or "").lower() for row in diagnostics):
             return "publisher_html_page_returned"
         return "response_was_not_a_pdf"
-    if status_codes & {"408", "429"}:
-        return "publisher_rate_limited"
-    if any(row.get("error") for row in diagnostics):
-        return "network_error"
     return "pdf_access_failed"
 
 
@@ -80,17 +79,20 @@ def run_cookie_check(
     test_dois = [str(doi).strip() for doi in (dois or [DEFAULT_TEST_DOI]) if str(doi).strip()]
     for doi in test_dois:
         url = f"https://doi.org/{doi}"
+        reset_download_diagnostics()
         content, final_url, content_type = fetcher(session, url, timeout)
         item = {
             "valid": content is not None,
             "doi": doi,
-            "final_url": final_url,
+            "final_url": diagnostic_url(final_url),
             "content_type": content_type,
             "pdf_bytes": len(content) if content else 0,
             "diagnostics": get_download_diagnostics(),
         }
         item["reason"] = _diagnostic_reason(item, cookie_report)
         result["results"].append(item)
+    if hasattr(session, "close"):
+        session.close()
     result["valid"] = bool(result["results"]) and all(item["valid"] for item in result["results"])
     if not result["valid"]:
         result["reason"] = next(
@@ -101,6 +103,14 @@ def run_cookie_check(
             result["recommendation"] = "Cookie 已过期。请重新登录 IEEE，保持浏览器打开并重新导出 Cookie。"
         elif result["reason"] == "login_page_returned":
             result["recommendation"] = "请求被重定向到登录页。请重新登录 IEEE，保持浏览器打开并重新导出 Cookie。"
+        elif result["reason"] == "publisher_denied_access":
+            result["recommendation"] = "访问被拒绝，请核对登录状态及机构对这篇论文的全文授权。"
+        elif result["reason"] == "publisher_rate_limited":
+            result["recommendation"] = "请求被限流。请按站点提示等待并降低请求频率。"
+        elif result["reason"] == "not_found":
+            result["recommendation"] = "未找到测试论文，请核对 DOI 或更换测试论文。"
+        elif result["reason"] in {"publisher_unavailable", "network_error"}:
+            result["recommendation"] = "网络或出版方暂不可用，稍后重试。当前无法判断登录状态。"
         elif result["reason"] == "publisher_html_page_returned":
             result["recommendation"] = (
                 "出版社返回了网页而不是 PDF。请保持浏览器登录状态，重新导出 Cookie，"

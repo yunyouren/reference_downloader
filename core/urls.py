@@ -3,10 +3,20 @@ from __future__ import annotations
 import os
 import re
 import sys
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 
 _DEBUG = os.environ.get("REFERENCE_DEBUG") or os.environ.get("DEBUG")
+
+
+def normalize_doi(value: str) -> str:
+    """Accept raw identifiers, DOI labels, and resolver URLs without losing case."""
+    value = value.strip()
+    if value.lower().startswith(("http://", "https://")):
+        parsed = urlparse(value)
+        if parsed.hostname in {"doi.org", "dx.doi.org"}:
+            value = parsed.path.lstrip("/") + (";" + parsed.params if parsed.params else "")
+    return re.sub(r"^doi:\s*", "", unquote(value), flags=re.I).rstrip(".,;")
 
 
 def normalize_candidate_url(url: str) -> str:

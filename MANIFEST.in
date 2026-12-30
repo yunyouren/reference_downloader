@@ -1,0 +1,11 @@
+# Only public examples and the files needed by the documented source workflow.
+include Setup.cmd Start?GUI.cmd
+include requirements.txt requirements-full.txt requirements-build.txt
+include skills/paper-download/SKILL.md
+include .claude/skills/paper-download/skill.md
+include gui/README.md docs/cookies_setup_guide.md docs/skill_validation.md
+include config/reference_tool.config.example.json config/batch_download.config.example.json
+include config/domain_cookies.example.json config/papers.example.csv
+include scripts/build_exe.py scripts/verify_release.py
+include scripts/run_batch_download.ps1 scripts/run_reference_tool.ps1
+include scripts/run_check_cookie.ps1 scripts/run_browser_cookie_bridge.ps1

@@ -64,7 +64,9 @@ I18N = {
         "rename_mode": "重命名模式",
         "parameter_help": "参数说明",
         "run": "运行",
-        "stop": "停止",
+        "resume": "继续未完成项",
+        "retry": "重试未完成项",
+        "stop": "停止并保存",
         "load": "加载配置",
         "save": "保存配置",
         "recommend": "推荐参数",
@@ -77,6 +79,7 @@ I18N = {
         "running": "运行中...",
         "ready": "就绪",
         "finished": "已完成",
+        "incomplete": "已结束，有失败或待复核条目，请查看结果清单",
         "stopped": "已停止",
         "stopping": "正在停止，保存已完成结果...",
         "error": "运行出错",
@@ -86,10 +89,10 @@ I18N = {
         "custom_map_title": "自定义期刊 -> 域名",
         "custom_map_prompt": "JSON 对象：{\"期刊名\": [\"域名1\", \"域名2\"]}\n也支持逗号分隔字符串值。\nCookies 文件夹中的文件名（不含后缀）需匹配期刊名。",
         "generic_sites_title": "通用下载站点",
-        "generic_sites_prompt": "支持占位符：{doi}, {doi_encoded}, {title}, {title_encoded}。\n每行一个模板，编辑后点击保存。\n示例：https://sci-hub.se/{doi} | https://example.org/search?q={title_encoded}",
+        "generic_sites_prompt": "支持占位符：{doi}, {doi_encoded}, {title}, {title_encoded}。\n每行一个模板，编辑后点击保存。\n示例：https://doi.org/{doi} | https://example.org/search?q={title_encoded}",
         "url_template": "URL 模板",
         "add": "添加",
-        "add_scihub": "添加 Sci-Hub",
+        "add_doi_resolver": "添加 DOI 链接",
         "add_oa_pack": "添加开放获取站点包",
         "add_title_search": "添加标题检索",
         "delete_selected": "删除选中",
@@ -136,7 +139,9 @@ I18N = {
         "rename_mode": "rename_mode",
         "parameter_help": "Parameter Help",
         "run": "Run",
-        "stop": "Stop",
+        "resume": "Resume unfinished",
+        "retry": "Retry unfinished",
+        "stop": "Stop and save",
         "load": "Load Config",
         "save": "Save Config",
         "recommend": "Recommended Preset",
@@ -149,6 +154,7 @@ I18N = {
         "running": "Running...",
         "ready": "Ready",
         "finished": "Finished",
+        "incomplete": "Finished with failed or unconfirmed items. Check the manifest.",
         "stopped": "Stopped",
         "stopping": "Stopping; saving completed results...",
         "error": "Run failed",
@@ -158,10 +164,10 @@ I18N = {
         "custom_map_title": "Custom Journal -> Domains",
         "custom_map_prompt": "JSON object: {\"journal_name\": [\"domain1\", \"domain2\"]}\nYou can also use comma-separated string values.\nFile stem in cookies folder should match journal_name.",
         "generic_sites_title": "Generic Download Sites",
-        "generic_sites_prompt": "Placeholders: {doi}, {doi_encoded}, {title}, {title_encoded}.\nAdd one template per row, then Save.\nExamples: https://sci-hub.se/{doi} | https://example.org/search?q={title_encoded}",
+        "generic_sites_prompt": "Placeholders: {doi}, {doi_encoded}, {title}, {title_encoded}.\nAdd one template per row, then Save.\nExamples: https://doi.org/{doi} | https://example.org/search?q={title_encoded}",
         "url_template": "URL Template",
         "add": "Add",
-        "add_scihub": "Add Sci-Hub",
+        "add_doi_resolver": "Add DOI link",
         "add_oa_pack": "Add OA Pack",
         "add_title_search": "Add Title Search",
         "delete_selected": "Delete Selected",
@@ -272,7 +278,7 @@ def build_parameter_help_text(lang: str = "en") -> str:
             "retries: 每个候选链接重试次数。\n"
             "verify_threshold: 标题匹配阈值（0~1）。\n"
             "verify_rename: 开启下载后校验与重命名。\n"
-            "generic_download_sites: 通用下载站点模板（可自定义，如 Sci-Hub）。\n"
+            "generic_download_sites: 通用下载站点模板（可自定义，如机构知识库）。\n"
             "rename_mode: original/number_only/number_and_original。\n"
             "  original: 仅保留原始标题文件名。\n"
             "  number_only: 仅保留参考文献编号（如 001.pdf）。\n"
@@ -301,7 +307,7 @@ def build_parameter_help_text(lang: str = "en") -> str:
         "retries: retries per candidate URL.\n"
         "verify_threshold: title-match threshold (0~1).\n"
         "verify_rename: verify PDF title and rename/move to verified folder.\n"
-        "generic_download_sites: custom generic site templates (e.g. Sci-Hub).\n"
+        "generic_download_sites: custom generic site templates (e.g. an institutional repository).\n"
         "rename_mode: original / number_only / number_and_original.\n"
         "  original: keep original title-based file name.\n"
         "  number_only: only keep reference number (e.g., 001.pdf).\n"
@@ -335,9 +341,12 @@ def summarize_references_payload(rows: Any) -> dict[str, int]:
     return counts
 
 
-def load_summary_from_output(output_dir: Path) -> dict[str, int]:
+def load_summary_from_output(output_dir: Path, *, batch: bool | None = None) -> dict[str, int]:
     path = output_dir / "references.json"
-    if path.exists():
+    manifest = output_dir / "download_manifest.csv"
+    if batch is None:
+        batch = manifest.is_file() and (not path.is_file() or manifest.stat().st_mtime_ns >= path.stat().st_mtime_ns)
+    if not batch and path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
@@ -346,8 +355,7 @@ def load_summary_from_output(output_dir: Path) -> dict[str, int]:
             return summarize_references_payload(data)
 
     # CSV/JSON list downloads use a manifest instead of references.json.
-    manifest = output_dir / "download_manifest.csv"
-    if manifest.exists():
+    if batch and manifest.is_file():
         import csv
 
         try:
@@ -361,8 +369,8 @@ def load_summary_from_output(output_dir: Path) -> dict[str, int]:
             status = str(row.get("status") or "not_attempted")
             if status in {"success", "already_exists"}:
                 summary["downloaded_pdf"] += 1
-            elif status == "failed":
-                summary["failed"] += 1
+            elif status in {"failed", "needs_review"}:
+                summary[status] += 1
             else:
                 summary["not_attempted"] += 1
         return summary
@@ -560,6 +568,9 @@ class ReferenceToolGUI:
         self._pipeline_thread: threading.Thread | None = None
         self._cookie_thread: threading.Thread | None = None
         self._stop_requested = threading.Event()
+        self._batch_incomplete = False
+        self._last_run: tuple[str, str] | None = None
+        self._status_key = "ready"
         self.log_queue: queue.Queue[str] = queue.Queue()
 
         self.lang_var = tk.StringVar(value="zh")
@@ -590,6 +601,8 @@ class ReferenceToolGUI:
 
         self._apply_recommended_defaults(notify_if_fallback=False)
         self._build_ui()
+        self.input_var.trace_add("write", self._refresh_run_button)
+        self.output_var.trace_add("write", self._refresh_run_button)
         self._refresh_summary()
         self._set_status("ready")
         self._pump_logs()
@@ -600,7 +613,14 @@ class ReferenceToolGUI:
         return I18N[lang].get(key, key)
 
     def _set_status(self, key: str) -> None:
+        self._status_key = key
         self.status_var.set(self._tr(key))
+        self._refresh_run_button()
+
+    def _refresh_run_button(self, *_: Any) -> None:
+        same_job = self._last_run == (self.input_var.get().strip(), self.output_var.get().strip())
+        action = {"stopped": "resume", "incomplete": "retry"}.get(self._status_key, "run")
+        self.run_btn.configure(text=self._tr(action if same_job else "run"))
 
     def _on_lang_change(self, *_: Any) -> None:
         self._refresh_static_texts()
@@ -662,7 +682,7 @@ class ReferenceToolGUI:
         if hasattr(self, "lbl_rename_mode"):
             self.lbl_rename_mode.configure(text=self._tr("rename_mode"))
         if hasattr(self, "run_btn"):
-            self.run_btn.configure(text=self._tr("run"))
+            self._refresh_run_button()
         if hasattr(self, "stop_btn"):
             self.stop_btn.configure(text=self._tr("stop"))
         if hasattr(self, "load_btn"):
@@ -688,9 +708,7 @@ class ReferenceToolGUI:
         if hasattr(self, "tabs"):
             self.tabs.tab(0, text=self._tr("logs"))
             self.tabs.tab(1, text=self._tr("summary"))
-        if hasattr(self, "status_var") and self.status_var.get():
-            # keep semantic status key behavior from _set_status callers
-            pass
+        self.status_var.set(self._tr(self._status_key))
 
     def _current_rename_mode_value(self) -> str:
         return rename_mode_label_to_value(self.verify_rename_mode_var.get(), self.lang_var.get())
@@ -1116,7 +1134,7 @@ class ReferenceToolGUI:
                     existing.add(site)
 
         ttk.Button(edit_row, text=self._tr("add"), command=lambda: add_row(new_template_var.get())).pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Button(edit_row, text=self._tr("add_scihub"), command=lambda: add_row("https://sci-hub.se/{doi}")).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(edit_row, text=self._tr("add_doi_resolver"), command=lambda: add_row("https://doi.org/{doi}")).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(edit_row, text=self._tr("add_oa_pack"), command=add_oa_pack).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(
             edit_row,
@@ -1182,10 +1200,12 @@ class ReferenceToolGUI:
 
     def _collect_config(self) -> dict[str, Any]:
         input_path = Path(self.input_var.get().strip())
-        if not input_path.exists():
+        if not self.input_var.get().strip() or not input_path.exists():
             raise ValueError("请选择存在的 PDF、CSV 或 JSON 文件 / Select an existing PDF, CSV or JSON file")
         if not input_path.is_file():
-            raise ValueError("input path is not a file")
+            raise ValueError("请选择文件，当前路径是目录 / Select a file, not a folder")
+        if not self.output_var.get().strip():
+            raise ValueError("请选择输出目录 / Select an output folder")
         if input_path.stat().st_size <= 0:
             raise ValueError("输入文件为空 / Input file is empty")
         if input_path.suffix.lower() not in {".pdf", ".csv", ".json"}:
@@ -1281,13 +1301,20 @@ class ReferenceToolGUI:
                 "pdfplumber is not installed. Switched parser to pypdf. "
                 "Install with: pip install pdfplumber",
             )
-        Path(cfg["output"]).mkdir(parents=True, exist_ok=True)
+        try:
+            Path(cfg["output"]).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            messagebox.showerror(self._tr("invalid"), f"无法创建输出目录 / Cannot create output folder\n{exc}")
+            return
         input_suffix = Path(cfg["input"]).suffix.lower()
         self._append_log("$ run_batch_download()\n" if input_suffix in {".csv", ".json"} else "$ run_pipeline()\n")
         self.run_btn.state(["disabled"])
         self.stop_btn.state(["!disabled"])
         self.progress.start(10)
+        self._last_run = (self.input_var.get().strip(), self.output_var.get().strip())
         self._set_status("running")
+        self._batch_incomplete = False
+        self.batch_detail_var.set("")
         self._stop_requested.clear()
         self._pipeline_thread = threading.Thread(
             target=self._pipeline_runner, args=(cfg,), daemon=True
@@ -1304,14 +1331,17 @@ class ReferenceToolGUI:
                     cookies_path=gui_cfg.get("cookies") or None,
                     output_dir=gui_cfg["output"],
                     timeout=int(gui_cfg.get("timeout", 30)),
-                    max_try=max(1, int(gui_cfg.get("retries", 1))),
+                    max_try=int(gui_cfg.get("max_candidates_per_item", 3)),
+                    retries=int(gui_cfg.get("retries", 1)),
+                    unpaywall_email=str(gui_cfg.get("unpaywall_email", "")),
+                    cancel_event=self._stop_requested,
                     workers=int(gui_cfg.get("workers", 16)),
                     publisher_workers=1,
                     publisher_delay=0.5,
-                    manifest_checkpoint=1,
                     cache_ttl_days=float(gui_cfg.get("cache_ttl_days", 30.0)),
                     progress_callback=lambda message: self.log_queue.put(f"[batch] {message}"),
                 )
+                self._batch_incomplete = code == 1
                 self.log_queue.put("__EXIT__:%d" % code)
                 return
             cookies = gui_cfg.get("cookies")
@@ -1393,7 +1423,6 @@ class ReferenceToolGUI:
                     self._on_finished(int(line.split(":", 1)[1]))
                 elif line.startswith("[batch] batch_progress "):
                     self._handle_batch_progress(line)
-                    self._refresh_summary()
                 else:
                     self._append_log(line)
                     if line.startswith(("initial:", "secondary:")):
@@ -1423,14 +1452,22 @@ class ReferenceToolGUI:
 
     def _handle_batch_progress(self, line: str) -> None:
         """Render structured batch progress without flooding the log view."""
-        values = dict(re.findall(r"(done|total|success|already_exists|failed)=(\d+)", line))
+        values = dict(re.findall(r"(done|total|success|already_exists|failed|needs_review)=(\d+)", line))
         if not values:
             return
         label = self._tr("batch_progress")
+        if self.lang_var.get() == "zh":
+            self.batch_detail_var.set(
+                f"{label} {values.get('done', '0')}/{values.get('total', '?')}    "
+                f"新下载 {values.get('success', '0')}    复用 {values.get('already_exists', '0')}    "
+                f"待复核 {values.get('needs_review', '0')}    失败 {values.get('failed', '0')}"
+            )
+            return
         self.batch_detail_var.set(
             f"{label} {values.get('done', '0')}/{values.get('total', '?')} | "
             f"success={values.get('success', '0')} | "
             f"already_exists={values.get('already_exists', '0')} | "
+            f"needs_review={values.get('needs_review', '0')} | "
             f"failed={values.get('failed', '0')}"
         )
 
@@ -1439,7 +1476,8 @@ class ReferenceToolGUI:
         self.run_btn.state(["!disabled"])
         self.stop_btn.state(["disabled"])
         self._pipeline_thread = None
-        self._set_status("finished" if code == 0 else "stopped" if code == 130 else "error")
+        status = "finished" if code == 0 else "stopped" if code == 130 else "error"
+        self._set_status("incomplete" if self._batch_incomplete else status)
         self._refresh_summary()
 
     def _save_config(self) -> None:
@@ -1496,7 +1534,8 @@ class ReferenceToolGUI:
 
     def _refresh_summary(self) -> None:
         out = Path(self.output_var.get().strip() or ".")
-        summary = load_summary_from_output(out)
+        suffix = Path(self.input_var.get().strip()).suffix.lower()
+        summary = load_summary_from_output(out, batch=suffix in {".csv", ".json"} if suffix else None)
         lines = [
             f"output: {out}",
             f"total: {summary['total']}",
@@ -1639,7 +1678,10 @@ class ReferenceToolGUI:
 
     def _on_close(self) -> None:
         if self._pipeline_thread is not None and self._pipeline_thread.is_alive():
-            self._stop()
+            if not self._stop_requested.is_set():
+                self._stop()
+            self.root.after(100, self._on_close)
+            return
         self.root.destroy()
 
 

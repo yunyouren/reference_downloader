@@ -24,8 +24,8 @@ class TestBuildDoiCandidate:
 
     def test_arxiv(self):
         url = build_doi_candidate("10.48550/arXiv.2301.00001")
-        assert url is not None
-        assert "arxiv.org" in url
+        assert url == "https://arxiv.org/pdf/2301.00001"
+        assert build_doi_candidate("10.48550/arXiv.hep-th/9901001") == "https://arxiv.org/pdf/hep-th/9901001"
 
     def test_elsevier(self):
         url = build_doi_candidate("10.1016/j.egypro.2018.09.123")

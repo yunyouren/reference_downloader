@@ -1,3 +1,4 @@
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [string]$Output = "cookies/ieee.json",
   [ValidateSet("auto", "chrome", "edge")]
@@ -6,38 +7,41 @@ param(
   [string]$ProfileDir,
   [string]$Python = "python",
   [switch]$NoNavigate,
-  [switch]$Help
+  [switch]$Help,
+  [Parameter(ValueFromRemainingArguments = $true)]
+  [string[]]$Extra
 )
 
-$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-Push-Location $root
-
-$arguments = @("--output", $Output, "--browser", $Browser)
-if ($PSBoundParameters.ContainsKey("Port")) {
-  $arguments += @("--port", $Port)
+$root = Split-Path -Parent $PSScriptRoot
+$venv = Join-Path $root ".venv/Scripts/python.exe"
+if (-not $PSBoundParameters.ContainsKey("Python") -and (Test-Path -LiteralPath $venv -PathType Leaf)) {
+  $Python = $venv
 }
-if ($PSBoundParameters.ContainsKey("ProfileDir")) {
-  $arguments += @("--profile-dir", $ProfileDir)
-}
-if ($NoNavigate) {
-  $arguments += "--no-navigate"
-}
-if ($Help) {
-  $arguments += "--help"
-}
-$arguments += $args
-
-$source = Join-Path $root "browser_cookie_bridge.py"
-$binary = Join-Path $root "browser_cookie_bridge.exe"
-if (Test-Path $source) {
-  & $Python $source @arguments
-} elseif (Test-Path $binary) {
-  & $binary @arguments
-} else {
-  Write-Error "找不到 browser_cookie_bridge.py 或 browser_cookie_bridge.exe。"
+Push-Location -LiteralPath $root
+try {
+  $arguments = @("--output", $Output, "--browser", $Browser)
+  if ($PSBoundParameters.ContainsKey("Port")) {
+    $arguments += @("--port", $Port)
+  }
+  if ($PSBoundParameters.ContainsKey("ProfileDir")) {
+    $arguments += @("--profile-dir", $ProfileDir)
+  }
+  if ($NoNavigate) {
+    $arguments += "--no-navigate"
+  }
+  if ($Help) {
+    $arguments += "--help"
+  }
+  if ($Extra) { $arguments += $Extra }
+  if (Test-Path -LiteralPath "./browser_cookie_bridge.py" -PathType Leaf) {
+    & $Python "./browser_cookie_bridge.py" @arguments
+  } elseif (Test-Path -LiteralPath "./browser_cookie_bridge.exe" -PathType Leaf) {
+    & "./browser_cookie_bridge.exe" @arguments
+  } else {
+    Write-Error "Cannot find browser_cookie_bridge.py or browser_cookie_bridge.exe."
+    exit 1
+  }
+  exit $LASTEXITCODE
+} finally {
   Pop-Location
-  exit 1
 }
-$exitCode = $LASTEXITCODE
-Pop-Location
-exit $exitCode

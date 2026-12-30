@@ -44,8 +44,7 @@
     "https://www.semanticscholar.org/search?q={title_encoded}",
     "https://core.ac.uk/search?q=doi:{doi_encoded}",
     "https://www.base-search.net/Search/Results?lookfor={title_encoded}&type=all&oaboost=1",
-    "https://doaj.org/search/articles/{title_encoded}",
-    "https://sci-hub.se/{doi}"
+    "https://doaj.org/search/articles/{title_encoded}"
   ], // 自定义通用下载站点模板；支持 {doi}/{doi_encoded}/{title}/{title_encoded}
 
   "no_download": false, // 仅解析与导出，不进行任何下载

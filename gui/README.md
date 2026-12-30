@@ -1,20 +1,39 @@
-# 独立 GUI
+# Reference Tool 桌面版
 
-GUI 是项目的独立使用面。安装项目依赖后，在仓库根目录运行：
+解压整个 Windows 发布包，双击 `ReferenceTool.exe`。无需安装 Python 或使用 AI。以下文件路径从解压后的文件夹算起。
 
-```powershell
-python -m gui
-```
+## 用两篇公开论文试跑
 
-也可以直接运行 `reference_tool_gui.py`，或使用 `dist/ReferenceTool.exe`。
+1. 在输入栏选择 `config/papers.example.csv`，登录凭据留空。
+2. 选择一个新的可写目录，点击“运行”。示例需要联网访问 arXiv。
+3. 点击“打开输出目录”，核对两份 PDF 和 `download_manifest.csv`。示例取得的是预印本。
+4. 保持输入和输出目录不变再运行一次。文件通过复查时，摘要会显示复用数量。
 
-GUI 支持源论文 PDF、CSV 和 JSON 清单。DOCX 请使用 AI Skill 或 `reference-docx` 命令。CSV/JSON 会直接调用批量下载入口，输出目录中会生成 `download_manifest.csv`、`candidate_cache.json` 和 `doi_review.csv`。
+## 换成自己的论文
 
-GUI 的“打开浏览器并提取 Cookie”按钮会自动启动一个专用 Chrome/Edge 窗口。请在窗口中手动完成 IEEE 或学校机构登录，工具检测到登录状态后会自动保存到选定的 Cookie 路径，并把路径填入 Cookie 字段。下载期间保持这个浏览器登录状态和窗口打开，直到批量下载、Cookie 检查和人工复核都完成。浏览器关闭或登录态失效后，新的 Cookie 不能保证继续访问付费全文。
+- **粘贴论文清单**支持每行一个题名，或从 Excel 粘贴序号、年份、英文论文题目三列。带表头时还可填写 DOI 和作者。保存为 JSON 后点击“运行”。
+- **选择 CSV 或 JSON**可直接批量下载，题名必填。CSV 使用 UTF-8，题名里有逗号时请用双引号包住。
+- **选择源论文 PDF**会提取参考文献，结果见 `references.csv`、`references.json` 和 `downloads/`。扫描件可能需要先做文字识别。桌面版没有 DOCX 输入框。
+- **高级设置与帮助**可调整超时、重试和候选数量。参考文献解析及二次检索选项用于源 PDF 任务。
 
+清单任务可点击“停止并保存”。正在进行的网络请求可能需要等到返回或超时。随后点击“继续未完成项”或“重试未完成项”。重新启动程序后，选择原清单和同一个输出目录，点击“运行”即可复查已有文件。准备新任务时换一个输出目录，避免替换上一份结果表。
 
-浏览器桥接检测到的登录迹象不代表全文权限已验证，结果 `full_text_access=not_checked`。
-导出后先运行 `check_cookie.py`，对你有权限的论文验证。检测不到明确登录标记时不会覆盖已有 Cookie。
-GUI 未选择文件时默认保存到用户目录 `.reference_downloader/cookies/ieee.json`，并保持浏览器打开。
+## 如何看结果
 
-Windows 源码用户先运行根目录 `Setup.cmd`，之后双击 `Start GUI.cmd`。界面的“粘贴论文清单”支持每行一个标题及带表头的 Excel 制表符清单，也支持无表头的序号、年份、标题三列。高级配置默认折叠，可点击“高级设置与帮助”展开。
+| 清单状态 | 含义与下一步 |
+| --- | --- |
+| `success` | 新下载的正文已通过自动核验 |
+| `already_exists` | 复用了同一篇已核验文件，查看 `file` 列即可定位 |
+| `needs_review` | 打开 `review_pdfs` 检查题名、作者、页数和版本 |
+| `failed` | 查看 `reason` 列，检查权限、网络、题名或 DOI |
+| `not_attempted` | 该行尚未完成，可继续本次任务 |
+
+`doi_review.csv` 列出输入中缺少 DOI 的论文。即使获得了正文，候选 DOI 仍须独立核实。`review_files` 列记录保留的候选文件，附件、预览等可能在 `rejected_pdfs/` 中。请勿把下载文件夹里的所有 PDF 都计入成功数量。
+
+## 机构访问
+
+公开论文无需登录。使用机构权限时请在专用窗口手动登录。下载、重试和复核完成前请勿关闭窗口或退出账号。窗口保持打开也可能超时。登录迹象与单篇全文权限需分别判断，详见发布包内的 `docs/cookies_setup_guide.md`。
+
+## 从源码启动
+
+Windows 首次双击 `Setup.cmd`，以后双击 `Start GUI.cmd`。有现成 Python 环境时，在源码根目录运行 `python -m gui` 即可。源码安装需要 Python 3.10 或更新版本及 Tk。

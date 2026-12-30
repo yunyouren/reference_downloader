@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import tempfile
 import os
 import time
@@ -31,6 +32,13 @@ def is_readable_pdf(source: Path | bytes) -> bool:
         with stream:
             header = stream.read(1024)
             if not is_probably_pdf(header):
+                return False
+            # A tolerant reader can reconstruct pages from a partially delivered
+            # final revision, even if the last few %%EOF bytes never arrived.
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - 4096))
+            trailer = re.search(rb"startxref\s+(\d+)\s+%%EOF[\s\x00]*\Z", stream.read())
+            if not trailer or not 0 < int(trailer[1]) < size:
                 return False
             stream.seek(0)
             reader = PdfReader(stream)

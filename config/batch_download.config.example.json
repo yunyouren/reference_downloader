@@ -1,7 +1,6 @@
 {
-  "input": "papers.csv",
-  "cookies": "cookies.txt",
-  "output": "outputs/papers",
+  "input": "papers.example.csv",
+  "output": "../outputs/papers",
   "timeout": 30,
   "max_try": 3,
   "workers": 16,

@@ -1,47 +1,58 @@
 #!/usr/bin/env python3
-"""
-打包脚本 - 将参考文献工具打包成独立可执行文件
+"""Build the standalone Skill archive or Windows desktop distribution."""
 
-使用方法:
-    python build_exe.py          # 打包 GUI 版本
-    python build_exe.py --cli    # 同时打包命令行版本
-    python build_exe.py --all    # 打包所有版本
-"""
-
+import argparse
 import os
+import shutil
 import subprocess
 import sys
-import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
-# 项目根目录
-ROOT_DIR = Path(__file__).parent.parent.resolve()
+ROOT_DIR = Path(__file__).resolve().parents[1]
 DIST_DIR = ROOT_DIR / "dist"
 BUILD_DIR = ROOT_DIR / "build"
 
-# 需要包含的数据文件
+# Only public samples are bundled. Python modules are collected as imports,
+# never by recursively copying source folders, caches or local state.
 DATA_FILES = [
     ("LICENSE", "."),
     ("config/reference_tool.config.example.json", "."),
-    ("README.md", "."),
-    ("docs/cookies_setup_guide.md", "."),
     ("config/batch_download.config.example.json", "config"),
+    ("config/papers.example.csv", "config"),
     ("config/domain_cookies.example.json", "config"),
 ]
+RELEASE_FILES = {
+    "README.md": "gui/README.md",
+    "LICENSE": "LICENSE",
+    **{path: path for path in (
+        "config/reference_tool.config.example.json", "config/batch_download.config.example.json",
+        "config/papers.example.csv", "config/domain_cookies.example.json",
+        "docs/cookies_setup_guide.md", "scripts/run_batch_download.ps1",
+        "scripts/run_check_cookie.ps1", "scripts/run_reference_tool.ps1",
+        "scripts/run_browser_cookie_bridge.ps1",
+    )},
+}
+HTTP_IMPORTS = ["pypdf", "requests", "requests.adapters", "requests.cookies", "requests.sessions", "urllib3"]
+BROWSER_IMPORTS = ["websocket", "websocket._core"]
+PIPELINE_IMPORTS = HTTP_IMPORTS + BROWSER_IMPORTS + ["tqdm", "xml.etree.ElementTree"]
+TARGETS = {
+    "ReferenceTool": ("reference_tool_gui.py", PIPELINE_IMPORTS + [
+        "tkinter", "tkinter.filedialog", "tkinter.messagebox", "tkinter.scrolledtext", "tkinter.ttk",
+    ]),
+    "reference_tool": ("reference_tool.py", PIPELINE_IMPORTS),
+    "batch_download": ("batch_download.py", HTTP_IMPORTS),
+    "check_cookie": ("check_cookie.py", HTTP_IMPORTS),
+    "browser_cookie_bridge": ("browser_cookie_bridge.py", BROWSER_IMPORTS),
+}
 
-# 需要包含的目录
-DATA_DIRS = [
-    "core",
-    "site_handlers",
-]
-
-# 需要排除的大型模块（减小可执行文件大小）
 EXCLUDE_MODULES = [
     "torch", "torchvision", "torchaudio",
     "tensorflow", "keras",
     "scipy", "numpy", "pandas",
     "matplotlib", "seaborn",
-    "PIL", "cv2", "opencv",
+    "cv2", "opencv",
     "sklearn", "scikit-learn",
     "jupyter", "ipython", "notebook",
     "pytest", "sphinx",
@@ -55,350 +66,98 @@ EXCLUDE_MODULES = [
 ]
 
 
-def clean_build():
-    """清理构建目录"""
-    print("Cleaning build directories...")
-    for d in [DIST_DIR, BUILD_DIR]:
-        if d.exists():
-            shutil.rmtree(d)
-            print(f"  Removed: {d}")
+def build_skill_archive(dist: Path) -> Path:
+    """Package exactly one self-contained file. No project runtime required."""
+    source = ROOT_DIR / "skills/paper-download/SKILL.md"
+    mirror = ROOT_DIR / ".claude/skills/paper-download/skill.md"
+    if source.read_bytes() != mirror.read_bytes():
+        raise ValueError("The two paper-download Skill copies differ")
+    dist.mkdir(parents=True, exist_ok=True)
+    target = dist / "paper-download.zip"
+    member = "paper-download/SKILL.md"
+    with NamedTemporaryFile(dir=dist, suffix=".zip", delete=False) as fp:
+        temp = Path(fp.name)
+    try:
+        with ZipFile(temp, "w", compression=ZIP_DEFLATED) as archive:
+            archive.write(source, member)
+        with ZipFile(temp) as archive:
+            if archive.namelist() != [member] or archive.read(member) != source.read_bytes():
+                raise RuntimeError("Skill archive verification failed")
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target
 
 
-def build_gui():
-    """打包 GUI 版本"""
-    print("\n" + "=" * 50)
-    print("Building GUI executable...")
-    print("=" * 50)
-
-    # 构建 hiddenimports
-    hidden_imports = [
-        "pypdf",
-        "requests",
-        "requests.adapters",
-        "requests.cookies",
-        "requests.sessions",
-        "urllib3",
-        "tqdm",
-        "tkinter",
-        "tkinter.filedialog",
-        "tkinter.messagebox",
-        "tkinter.scrolledtext",
-        "tkinter.ttk",
-        "xml.etree.ElementTree",
-        "websocket",
-        "websocket._core",
-    ]
-
+def build_target(name: str, *, clean: bool) -> None:
+    script, imports = TARGETS[name]
     cmd = [
-        sys.executable, "-m", "PyInstaller",
-        "--name=ReferenceTool",
-        "--windowed",  # 不显示控制台窗口
-        "--onefile",   # 打包成单个文件
-        "--clean",
-        "--noconfirm",
+        sys.executable, "-m", "PyInstaller", f"--name={name}",
+        "--windowed" if name == "ReferenceTool" else "--console", "--onefile", "--noconfirm",
+        "--distpath", str(DIST_DIR), "--workpath", str(BUILD_DIR), "--specpath", str(BUILD_DIR),
     ]
-
-    # 添加排除模块
+    if clean:
+        cmd.append("--clean")
     for mod in EXCLUDE_MODULES:
         cmd.extend(["--exclude-module", mod])
-
-    # 添加 hidden imports
-    for imp in hidden_imports:
-        cmd.extend(["--hidden-import", imp])
-
-    # 添加数据文件
-    for src, dst in DATA_FILES:
-        src_path = ROOT_DIR / src
-        if src_path.exists():
-            cmd.extend(["--add-data", f"{src_path}{os.pathsep}{dst}"])
-
-    # 添加数据目录
-    for dir_name in DATA_DIRS:
-        dir_path = ROOT_DIR / dir_name
-        if dir_path.exists():
-            cmd.extend(["--add-data", f"{dir_path}{os.pathsep}{dir_name}"])
-
-    # 主脚本
-    cmd.append(str(ROOT_DIR / "reference_tool_gui.py"))
-
-    print(f"Running: {' '.join(cmd[:10])}...")
-    result = subprocess.run(cmd, cwd=ROOT_DIR)
-
-    if result.returncode == 0:
-        exe_path = DIST_DIR / "ReferenceTool.exe"
-        if exe_path.exists():
-            print(f"\n[OK] GUI executable created: {exe_path}")
-            print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
-            return True
-    return False
+    if name not in {"ReferenceTool", "reference_tool"}:
+        cmd.extend(["--exclude-module", "pdfplumber", "--exclude-module", "PIL"])
+    for mod in imports:
+        cmd.extend(["--hidden-import", mod])
+    for path, dest in DATA_FILES:
+        cmd.extend(["--add-data", f"{ROOT_DIR / path}{os.pathsep}{dest}"])
+    cmd.append(str(ROOT_DIR / script))
+    subprocess.run(cmd, cwd=ROOT_DIR, check=True)
+    exe = DIST_DIR / f"{name}.exe"
+    if not exe.is_file():
+        raise FileNotFoundError(exe)
+    print(f"[OK] {exe.name} ({exe.stat().st_size / 1024 / 1024:.1f} MiB)")
 
 
-def build_cli():
-    """打包命令行版本"""
-    print("\n" + "=" * 50)
-    print("Building CLI executable...")
-    print("=" * 50)
-
-    hidden_imports = [
-        "pypdf",
-        "requests",
-        "requests.adapters",
-        "requests.cookies",
-        "requests.sessions",
-        "urllib3",
-        "tqdm",
-        "xml.etree.ElementTree",
-        "websocket",
-        "websocket._core",
-    ]
-
-    cmd = [
-        sys.executable, "-m", "PyInstaller",
-        "--name=reference_tool",
-        "--console",   # 显示控制台
-        "--onefile",
-        "--clean",
-        "--noconfirm",
-    ]
-
-    # 添加排除模块
-    for mod in EXCLUDE_MODULES:
-        cmd.extend(["--exclude-module", mod])
-
-    for imp in hidden_imports:
-        cmd.extend(["--hidden-import", imp])
-
-    for src, dst in DATA_FILES:
-        src_path = ROOT_DIR / src
-        if src_path.exists():
-            cmd.extend(["--add-data", f"{src_path}{os.pathsep}{dst}"])
-
-    for dir_name in DATA_DIRS:
-        dir_path = ROOT_DIR / dir_name
-        if dir_path.exists():
-            cmd.extend(["--add-data", f"{dir_path}{os.pathsep}{dir_name}"])
-
-    cmd.append(str(ROOT_DIR / "reference_tool.py"))
-
-    print(f"Running: {' '.join(cmd[:10])}...")
-    result = subprocess.run(cmd, cwd=ROOT_DIR)
-
-    if result.returncode == 0:
-        exe_path = DIST_DIR / "reference_tool.exe"
-        if exe_path.exists():
-            print(f"\n[OK] CLI executable created: {exe_path}")
-            print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
-            return True
-    return False
+def create_release_package(names) -> Path:
+    release = DIST_DIR / "ReferenceTool_Release"
+    release.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        shutil.copy2(DIST_DIR / f"{name}.exe", release)
+    for dest, source in RELEASE_FILES.items():
+        target = release / dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT_DIR / source, target)
+    (release / "cookies").mkdir(exist_ok=True)
+    (release / "使用说明.txt").write_text(
+        "双击 ReferenceTool.exe 启动。\n"
+        "首次试用可选择 config/papers.example.csv，指定输出目录后点击运行。\n"
+        "两篇公开论文无需登录。使用机构权限时请登录并保持浏览器打开。\n"
+        "清单任务的结果见 download_manifest.csv，待复核文件见 review_pdfs。\n"
+        "停止后保持输入和输出位置不变，点击继续未完成项。\n"
+        "详细操作和权限说明见 README.md。\n", encoding="utf-8-sig")
+    return release
 
 
-def _build_console_script(name: str, script_name: str, hidden_imports: list[str]) -> bool:
-    """Build a console entry point with the same dependency policy."""
-    print("\n" + "=" * 50)
-    print(f"Building {name} executable...")
-    print("=" * 50)
-    cmd = [
-        sys.executable, "-m", "PyInstaller",
-        f"--name={name}", "--console", "--onefile", "--clean", "--noconfirm",
-    ]
-    for mod in EXCLUDE_MODULES:
-        cmd.extend(["--exclude-module", mod])
-    for imp in hidden_imports:
-        cmd.extend(["--hidden-import", imp])
-    for src, dst in DATA_FILES:
-        src_path = ROOT_DIR / src
-        if src_path.exists():
-            cmd.extend(["--add-data", f"{src_path}{os.pathsep}{dst}"])
-    for dir_name in DATA_DIRS:
-        dir_path = ROOT_DIR / dir_name
-        if dir_path.exists():
-            cmd.extend(["--add-data", f"{dir_path}{os.pathsep}{dir_name}"])
-    cmd.append(str(ROOT_DIR / script_name))
-    result = subprocess.run(cmd, cwd=ROOT_DIR)
-    exe_path = DIST_DIR / f"{name}.exe"
-    if result.returncode == 0 and exe_path.exists():
-        print(f"\n[OK] Executable created: {exe_path}")
-        print(f"  Size: {exe_path.stat().st_size / 1024 / 1024:.1f} MB")
-        return True
-    return False
-
-
-def build_batch_downloader() -> bool:
-    return _build_console_script(
-        "batch_download",
-        "batch_download.py",
-        ["pypdf", "requests", "requests.adapters", "requests.cookies", "requests.sessions", "urllib3"],
-    )
-
-
-def build_cookie_checker() -> bool:
-    return _build_console_script(
-        "check_cookie",
-        "check_cookie.py",
-        ["pypdf", "requests", "requests.adapters", "requests.cookies", "requests.sessions", "urllib3"],
-    )
-
-
-def build_browser_cookie_bridge() -> bool:
-    return _build_console_script(
-        "browser_cookie_bridge",
-        "browser_cookie_bridge.py",
-        ["websocket", "websocket._core"],
-    )
-
-
-def create_release_package():
-    """创建发布包"""
-    print("\n" + "=" * 50)
-    print("Creating release package...")
-    print("=" * 50)
-
-    release_dir = DIST_DIR / "ReferenceTool_Release"
-    release_dir.mkdir(exist_ok=True)
-
-    # 复制可执行文件
-    exe_files = [
-        ("ReferenceTool.exe", "ReferenceTool.exe"),
-        ("reference_tool.exe", "reference_tool.exe"),
-        ("batch_download.exe", "batch_download.exe"),
-        ("check_cookie.exe", "check_cookie.exe"),
-        ("browser_cookie_bridge.exe", "browser_cookie_bridge.exe"),
-    ]
-
-    for src, dst in exe_files:
-        src_path = DIST_DIR / src
-        if src_path.exists():
-            shutil.copy2(src_path, release_dir / dst)
-            print(f"  Copied: {dst}")
-
-    # 复制配置文件
-    config_files = [
-        "LICENSE",
-        "config/reference_tool.config.example.json",
-        "config/batch_download.config.example.json",
-        "config/domain_cookies.example.json",
-        "README.md",
-        "docs/cookies_setup_guide.md",
-    ]
-
-    for f in config_files:
-        src_path = ROOT_DIR / f
-        if src_path.exists():
-            target = release_dir / f
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_path, target)
-            print(f"  Copied: {f}")
-
-    for f in [
-        "scripts/run_batch_download.ps1",
-        "scripts/run_check_cookie.ps1",
-        "scripts/run_reference_tool.ps1",
-        "scripts/run_browser_cookie_bridge.ps1",
-    ]:
-        src_path = ROOT_DIR / f
-        if src_path.exists():
-            target = release_dir / f
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_path, target)
-            print(f"  Copied: {f}")
-
-    # 创建 cookies 目录
-    cookies_dir = release_dir / "cookies"
-    cookies_dir.mkdir(exist_ok=True)
-    print(f"  Created: cookies/")
-
-    # 创建使用说明
-    readme_path = release_dir / "使用说明.txt"
-    readme_content = """参考文献下载工具 使用说明
-================================
-
-1. 双击 ReferenceTool.exe 启动图形界面
-   - 或使用 reference_tool.exe 进行命令行操作
-   - batch_download.exe 用于独立 CSV/JSON 批量下载
-   - check_cookie.exe 用于检查 Cookie 是否能取得有效 PDF
-   - browser_cookie_bridge.exe 用于打开专用浏览器并提取 IEEE Cookie
-
-2. 首次使用：
-   - 粘贴论文清单并保存，或选择 PDF、CSV、JSON 文件
-   - 高级参数与辅助操作可以在“高级设置与帮助”中展开
-   - 设置输出目录
-   - 点击"质量优先"应用推荐参数
-   - 点击"运行"开始处理
-
-3. 配置机构 Cookies（可选但推荐）：
-   - 登录学校图书馆网站
-   - 使用浏览器扩展导出 Cookies
-   - 将 Cookies 文件放入 cookies/ 目录
-   - 编辑 domain_cookies.json 配置
-   - 也可以运行 scripts/run_browser_cookie_bridge.ps1，或点击 GUI 的“打开浏览器并提取 Cookie”
-   - 下载完成前保持浏览器登录状态和浏览器窗口打开
-
-4. 输出说明：
-   - downloads/: 下载的 PDF 文件
-   - references.json: 完整结果数据
-   - download_log.csv: 下载日志
-   - suggested_cookies_config.json: Cookies 配置建议
-
-详细文档请参考 README.md 和 config/batch_download.config.example.json
-
-问题反馈: https://github.com/yunyouren/reference_downloader/issues
-"""
-    readme_path.write_text(readme_content, encoding="utf-8")
-    print(f"  Created: 使用说明.txt")
-
-    print(f"\n[OK] Release package created: {release_dir}")
-    return release_dir
-
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser(description="Build Reference Tool executables")
-    parser.add_argument("--cli", action="store_true", help="Also build the legacy reference CLI")
-    parser.add_argument("--batch", action="store_true", help="Build the independent batch downloader")
-    parser.add_argument("--cookie-check", action="store_true", help="Build the independent cookie checker")
-    parser.add_argument("--all", action="store_true", help="Build all versions")
-    parser.add_argument("--no-clean", action="store_true", help="Don't clean build directories first")
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skill-only", action="store_true", help="Build only paper-download.zip using the standard library")
+    parser.add_argument("--cli", action="store_true", help="Also build the reference CLI")
+    parser.add_argument("--batch", action="store_true", help="Also build the batch downloader")
+    parser.add_argument("--cookie-check", action="store_true", help="Also build the cookie checker")
+    parser.add_argument("--all", action="store_true", help="Build all executables and the separate Skill ZIP")
+    parser.add_argument("--no-clean", action="store_true", help="Reuse the PyInstaller cache")
     args = parser.parse_args()
-
-    if not args.no_clean:
-        clean_build()
-
-    success = True
-
-    # 构建 GUI 版本
-    if not build_gui():
-        success = False
-
-    # 构建 CLI 版本
-    if args.cli or args.all:
-        if not build_cli():
-            success = False
-
-    if args.batch or args.all:
-        if not build_batch_downloader():
-            success = False
-
-    if args.cookie_check or args.all:
-        if not build_cookie_checker():
-            success = False
-
-    if args.all:
-        if not build_browser_cookie_bridge():
-            success = False
-
-    # 创建发布包
-    if success:
-        create_release_package()
-
-    print("\n" + "=" * 50)
-    if success:
-        print("[OK] Build completed successfully!")
-        print(f"  Output: {DIST_DIR / 'ReferenceTool_Release'}")
-    else:
-        print("[FAIL] Build failed. Check the errors above.")
-    print("=" * 50)
-
-    return 0 if success else 1
+    if args.skill_only or args.all:
+        print(f"[OK] {build_skill_archive(DIST_DIR)}")
+    if args.skill_only:
+        return 0
+    names = ["ReferenceTool"]
+    for flag, name in [(args.cli, "reference_tool"), (args.batch, "batch_download"),
+                       (args.cookie_check, "check_cookie"), (False, "browser_cookie_bridge")]:
+        if args.all or flag:
+            names.append(name)
+    # Leave earlier distributions and user-created files alone.
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        build_target(name, clean=not args.no_clean)
+    print(f"[OK] {create_release_package(names)}")
+    return 0
 
 
 if __name__ == "__main__":

@@ -304,9 +304,9 @@ def test_explicit_dead_port_fails_without_launching_browser(tmp_path, monkeypatc
 
 def test_tracked_python_sources_are_parseable():
     import ast
-    import subprocess
     root = Path(__file__).resolve().parents[1]
-    files = subprocess.check_output(["git", "ls-files", "-z", "*.py"], cwd=root).decode().split("\0")
-    for name in filter(None, files):
-        path = root / name
-        if path.exists(): ast.parse(path.read_bytes(), filename=name)
+    files = list(root.glob("*.py"))
+    for folder in ("core", "gui", "scripts", "site_handlers", "src", "tests"):
+        files.extend((root / folder).rglob("*.py"))
+    for path in files:
+        ast.parse(path.read_bytes(), filename=str(path.relative_to(root)))

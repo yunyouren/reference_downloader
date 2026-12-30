@@ -32,7 +32,7 @@ DOI_URL_TEMPLATES: list[tuple[str, str]] = [
     ("10.3389/", "https://www.frontiersin.org/articles/{doi}/pdf"),
     ("10.3390/", "https://www.mdpi.com/{doi}/pdf"),
     ("10.1155/", "https://downloads.hindawi.com/journals/{doi}.pdf"),
-    ("10.48550/", "https://arxiv.org/pdf/{suffix}.pdf"),
+    ("10.48550/arxiv.", "https://arxiv.org/pdf/{suffix}"),
 ]
 
 
@@ -49,6 +49,9 @@ def build_doi_candidate(doi: str) -> str | None:
     d_lower = d_clean.lower()
     for prefix, template in DOI_URL_TEMPLATES:
         if d_lower.startswith(prefix):
+            if prefix == "10.48550/arxiv.":
+                identifier = d_clean[len(prefix):]
+                return template.format(suffix=quote(identifier, safe="/")) if identifier else None
             suffix = d_clean.split("/")[-1]  # preserve original case
             return template.format(doi=quote(d_clean, safe=""), suffix=quote(suffix, safe=""))
     return None
