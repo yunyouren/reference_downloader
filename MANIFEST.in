@@ -6,10 +6,12 @@ include skills/paper-download/examples/resolve.py
 include skills/paper-download/examples/watch.py
 include skills/paper-download/examples/issue.py
 include skills/paper-download/examples/organize.py
+include skills/paper-download/examples/run.py
 include .claude/skills/paper-download/examples/resolve.py
 include .claude/skills/paper-download/examples/watch.py
 include .claude/skills/paper-download/examples/issue.py
 include .claude/skills/paper-download/examples/organize.py
+include .claude/skills/paper-download/examples/run.py
 include .claude/skills/paper-download/skill.md
 include skills/paper-download/references/batch_download.md
 include skills/paper-download/references/browser_download.md

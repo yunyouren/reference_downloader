@@ -1,5 +1,21 @@
 # 批量调度
 
+## 统一入口
+
+以下命令由 AI 按当前环境选择执行。每一期使用独立任务目录。第一步只生成候选表，第二步按 AI 确认的清单运行。示例编号仅展示语法。
+
+```text
+python -I -S examples/run.py job --url "https://ieeexplore.ieee.org/xpl/tocresult.jsp?isnumber=11163521&punumber=41" --header "Volume 72 Issue 10 Oct.-2025 Showing 1-25 of 103" --power
+python -I -S examples/run.py job --select 1,3-5 --watch Downloads --seconds 600
+python -I -S examples/run.py job --import-files batch.zip article.pdf --watch Downloads
+```
+
+- 目录链接只能识别刊号与期号标识。AI 从官网提取可见的卷期、日期、条目数给 --header。不足时补 --volume、--issue、--month YYYY-MM、--expected。非 TIE 期刊另传 --issn。--source 可直接使用保存的 Crossref JSON。gap 非零要核对官网，必要时补齐后使用 --csv。
+- --power 仅适用于电力电子。其他主题可重复传 --term。candidates.csv 提示命中词，保留所有记录。输入已确认的 CSV 时可跳过第一步，支持 index,title,author,authors,doi,IEEE,pages。author 填首位作者姓。缺 DOI 时调用 resolve，无法确认时先处理 resolve_review.csv。
+- --watch 先检查旧文件，再对下载目录做快照。默认一次观察 600 秒，按任务规模延长。ready 后根据 queue 和 next.csv 操作授权浏览器。--size 指定官网允许的每组篇数，最多 10。脚本持续接收多组，批次中缺文时优先排单篇。FDM 仍在写入时不要再次点击。status.json 给进度，结束后含各阶段耗时。授权过期时 AI 暂停点击，手动登录恢复后续跑。监测不会自己登录或点击。
+- 断点续跑沿用 selected.csv 和 PDF 目录。已落盘的外部文件显式传入 --import-files，避免扫入无关文件。若需更换清单，另建任务目录。全部通过后自动生成 papers.zip，再次执行会核验已存在的压缩包。缺少 pdftotext 或 pdfinfo 时应先处理 reader 提示，不重复下载。
+
+
 ## 整期与打包
 
 从期刊链接进入官网，确认刊名、卷期、月份、ISSN 和总记录数。示例以 IEEE TIE 为例，其他期刊传实际 --issn。先在任务目录保存资料，不在技能目录写论文或凭据。

@@ -38,7 +38,7 @@ def test_skill_is_a_single_file_with_matching_mirror():
     for path in SKILL_PATHS:
         assert {p.relative_to(path.parent).as_posix() for p in path.parent.rglob("*.py")} == {
             "examples/resolve.py", "examples/watch.py",
-            "examples/issue.py", "examples/organize.py"
+            "examples/issue.py", "examples/organize.py", "examples/run.py"
         }
     for node in ast.walk(ast.parse(example())):
         if isinstance(node, ast.Import):

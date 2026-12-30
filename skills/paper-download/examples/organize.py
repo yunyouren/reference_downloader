@@ -155,7 +155,7 @@ def bundle(path, rows, folder, manifest):
             os.link(temp, path)
 
 
-def observe(folder, seconds, titles):
+def observe(folder, seconds, titles, ready=None):
     def scan():
         result = {}
         for path in folder.iterdir():
@@ -177,6 +177,8 @@ def observe(folder, seconds, titles):
     ignored = set(previous)
     deadline = time.monotonic() + seconds
     print(json.dumps({"status": "ready", "seconds": seconds}), flush=True)
+    if ready:
+        ready()
     while time.monotonic() < deadline:
         time.sleep(min(1, max(0, deadline - time.monotonic())))
         current = scan()
@@ -198,7 +200,7 @@ def plan(missing, attempted, delivered, seconds):
     return "batch"
 
 
-def organize(selection, output, sources, archive=None, watch=None, seconds=240, attempted=0, batch=None):
+def organize(selection, output, sources, archive=None, watch=None, seconds=240, attempted=0, batch=None, progress=None):
     start = time.monotonic()
     rows = load(selection)
     requested = set(load(batch)) if batch else set()
@@ -262,11 +264,20 @@ def organize(selection, output, sources, archive=None, watch=None, seconds=240, 
         wanted = requested or set(rows)
         if watch and not wanted.issubset(found):
             titles = {key(rows[doi]["title"]) for doi in wanted - found.keys()}
-            for path in observe(watch, seconds, titles):
+            def ready():
+                if progress:
+                    progress(rows, found, issues, "start")
+
+            for path in observe(watch, seconds, titles, ready):
                 consume([path])
-                print(json.dumps({"verified": len(found), "remaining": len(rows) - len(found)}), flush=True)
-                if wanted.issubset(found) or path.suffix.lower() == ".zip":
+                if progress:
+                    progress(rows, found, issues, path.suffix.lower()[1:])
+                else:
+                    print(json.dumps({"verified": len(found), "remaining": len(rows) - len(found)}), flush=True)
+                if wanted.issubset(found) or (not progress and path.suffix.lower() == ".zip"):
                     break
+        if progress:
+            progress(rows, found, issues, "finish" if watch else "start")
     finished = time.monotonic()
     review = {doi for _, doi, _ in issues if doi}
     for doi, row in rows.items():
@@ -283,7 +294,13 @@ def organize(selection, output, sources, archive=None, watch=None, seconds=240, 
         Path(fp.name).replace(output / name)
     complete = len(found) == len(rows)
     if archive and complete:
-        bundle(archive, list(rows.values()), folder, manifest)
+        if progress and archive.exists():
+            with zipfile.ZipFile(archive) as previous:
+                if (previous.read("论文目录.csv") != manifest or previous.testzip()
+                        or any(previous.read(name) != (folder / name).read_bytes() for name in found.values())):
+                    raise ValueError("Existing papers.zip differs from verified files")
+        else:
+            bundle(archive, list(rows.values()), folder, manifest)
     elapsed = finished - started
     expected = len(requested) or attempted
     delivered = len(requested.intersection(found)) if requested else len(found) - reused

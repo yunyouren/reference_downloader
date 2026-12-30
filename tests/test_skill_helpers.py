@@ -233,3 +233,66 @@ def test_pdf_identity_and_ligature(monkeypatch):
     assert m.probe(data, rows)[1] == "pages"
     assert m.probe(data, {})[1] == "outside"
     assert m.probe(b"<html>", rows)[1] == "invalid"
+
+
+def test_dispatch_screen_is_offline_and_keeps_unmatched(tmp_path):
+    import csv
+    m = helper("run")
+    url = "https://ieeexplore.ieee.org/xpl/tocresult.jsp?isnumber=123&punumber=41"
+    assert m.issue_id(url) == ("41", "123")
+    with pytest.raises(ValueError):
+        m.issue_id(url.replace("ieeexplore.ieee.org", "ieeexplore.ieee.org.example.org"))
+    items = [dict(volume="72", issue="10", title=[title], page=str(i), DOI=f"10.1109/{i}")
+             for i, title in enumerate(("Boundary paper", "A Power Converter"), 1)]
+    source = tmp_path / "data.json"
+    source.write_text(json.dumps(items))
+    job = tmp_path / "job"
+    cmd = [sys.executable, "-I", "-S", "-B", m.__file__, str(job)]
+    screen = subprocess.check_output(cmd + ["--url", url, "--header", "Volume 72 Issue 10 Oct.-2025 Showing 1-3 of 3",
+                                            "--source", str(source),
+                                            "--power"], timeout=10)
+    assert json.loads(screen)["gap"] == 1
+    with (job / "candidates.csv").open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["index"] for r in rows] == ["2", "1"]
+    assert rows[0]["hint"] and not rows[1]["hint"]
+    assert not (job / "selected.csv").exists()
+    assert len(m.select(rows, "1-2")) == 2
+    with pytest.raises(ValueError):
+        m.select(rows, "3")
+    subprocess.check_call(cmd + ["--select", "1-2"], timeout=10)
+    with (job / "next.csv").open(encoding="utf-8-sig") as f:
+        assert [r["index"] for r in csv.DictReader(f)] == ["1", "2"]
+
+
+def test_dispatch_continues_after_partial_zip(tmp_path, monkeypatch):
+    m = helper("run")
+    org = m.org
+    job = tmp_path / "job"
+    job.mkdir()
+    selection = job / "selected.csv"
+    selection.write_text("index,title,doi\n" + "".join(f"{i},P{i},10.1109/{i}\n" for i in range(1, 7)))
+    batch = tmp_path / "bulk-download.zip"
+    with ZipFile(batch, "w") as z:
+        for i in (1, 3, 4, 5):
+            z.writestr(f"P{i}.pdf", str(i).encode())
+
+    def arrivals(folder, seconds, titles, ready):
+        ready()
+        assert "P5" in (job / "next.csv").read_text()
+        yield batch
+        assert "P2" in (job / "next.csv").read_text() and "P1" not in (job / "next.csv").read_text()
+        for i in (2, 6):
+            path = folder / f"P{i}.pdf"
+            path.write_bytes(str(i).encode())
+            yield path
+
+    namespace = org["organize"].__globals__
+    monkeypatch.setitem(namespace, "observe", arrivals)
+    monkeypatch.setitem(namespace, "probe", lambda data, rows: ("10.1109/" + data.decode(), "ok"))
+    archive = job / "papers.zip"
+    for _ in range(2):
+        result = org["organize"](selection, job, [], archive, tmp_path, progress=m.Progress(job, 5))
+        assert result["packaged"] and result["verified"] == 6
+    assert result["reused"] == 6
+    assert len(ZipFile(archive).namelist()) == 8

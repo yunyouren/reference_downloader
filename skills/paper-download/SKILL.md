@@ -25,7 +25,9 @@ description: 根据期刊目录链接筛选整期论文，核对 ZIP 并补漏�
 
 在技能目录使用 Python 3.10+，无需第三方包。缺少示例时按上文执行。只读相关说明。
 
-**整期或 ZIP** 优先用 `examples/issue.py` 和 `examples/organize.py`。官网打包成功提示不代表收齐。每次核验本批实际 DOI 集合，缺项先确认无在途文件再单篇补下。保留进度，授权失效时暂停该站并在恢复后续跑。
+**整期或 ZIP** 首选 `python -I -S examples/run.py 任务目录`。第一次加 `--url 目录链接 --header "官网卷期、月份及总数" --power`。先核对 candidates.csv，关键词仅排序，不丢弃未命中题名。按候选表 index 用 `--select 1,3-5 --watch 下载目录`，或传 `--csv 已确认清单.csv`。读 next.csv 的链接操作浏览器，不把临时序号当成官网位置。先等 ready，再按 queue 分组操作，不必不断读取网页。后续续跑省略选项 --select 和 --csv，已完成的文件可用 --import-files 接回。见[统一入口](references/batch_download.md)。
+
+官网打包成功提示不代表收齐。每次核验本批实际 DOI 集合，缺项先确认无在途文件再单篇补下。保留进度，授权失效时暂停该站并在恢复后续跑。
 
 **散篇** 可一次启动 `python -I -S examples/watch.py papers.csv 下载目录 --pipeline --cache 工作目录/cache`。只传本轮待下载行，按组执行。CSV 使用唯一 index、title、author（第一作者姓）、year、doi、IEEE（完整文章链接）。收到 ready 和文章编号即可在授权浏览器里批量操作，不等全表。示例不控制浏览器。summary 中只需处理异常，保存前按 files 对照文件。重新下载时省略 --cache。
 
