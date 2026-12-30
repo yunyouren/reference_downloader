@@ -1,5 +1,10 @@
 """Stream an article queue from UTF-8 CSV. No project or browser dependencies."""
 import argparse
+import hashlib
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import csv
 import html
 import json
@@ -72,8 +77,72 @@ def bounded(row, seconds):
         return {"status": "error"}
 
 
-def queue(rows, seconds=15, budget=120):
-    deadline = time.monotonic() + budget
+def cache_file(folder, key):
+    digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+    return Path(folder) / ("crossref-v1-" + digest + ".json")
+
+
+def cached(folder, key):
+    if not folder:
+        return
+    try:
+        path = cache_file(folder, key)
+        if not 0 <= time.time() - path.stat().st_mtime < 30 * 86400:
+            return
+        doi, number = json.loads(path.read_text("utf8"))
+        if (re.fullmatch(r"10\.\d{4,9}/\S+", doi) and re.fullmatch(r"[0-9]*", number)
+                and (key[0] != "doi" or doi.lower() == key[1])):
+            return dict(doi=doi, article=number, status="ready", cached=True)
+    except (OSError, ValueError, TypeError):
+        return
+
+
+def remember(folder, key, result):
+    if not folder or result["status"] != "ready":
+        return
+    try:
+        path = cache_file(folder, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as tmp:
+            json.dump([result["doi"], result["article"]], tmp)
+        try:
+            Path(tmp.name).replace(path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    except OSError:
+        pass  # A read-only cache must not prevent delivery.
+
+
+def schedule(jobs, seconds, deadline, spacing=1.0):
+    # At most two in flight. Space starts even when responses are immediate.
+    limit, next_start, paused = 1, 0, False
+    pending = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        while jobs or pending:
+            now = time.monotonic()
+            if jobs and (paused or max(now, next_start) >= deadline):
+                while jobs:
+                    yield jobs.popleft(), {"status": "deferred" if paused else "timeout"}
+            if jobs and len(pending) < limit and now >= next_start:
+                job = jobs.popleft()
+                pending[pool.submit(bounded, job[1], min(seconds, deadline - now))] = job, now
+                next_start = now + spacing
+                continue
+            delay = max(0, next_start - now) if jobs and len(pending) < limit else None
+            if not pending:
+                if jobs:
+                    time.sleep(delay)
+                continue
+            for future in wait(pending, timeout=delay, return_when=FIRST_COMPLETED)[0]:
+                job, started = pending.pop(future)
+                result = future.result()
+                paused |= result["status"] in ("limited", "http_401", "http_403")
+                fast = time.monotonic() - started < min(6, seconds * .7)
+                limit = 2 if fast and result["status"] == "ready" else 1
+                yield job, result
+
+
+def queue(rows, seconds=15, budget=120, cache=None):
     groups = {}
     for i, raw in enumerate(rows, 1):
         row = {k.lower(): (v or "").strip() for k, v in raw.items() if k}
@@ -83,23 +152,20 @@ def queue(rows, seconds=15, budget=120):
         key = ("article", number) if number else ("doi", row["doi"]) if row["doi"] else (
             "title", *(row.get(k, "").casefold() for k in ("title", "author", "year", "volume", "page")))
         groups.setdefault(key, (row, []))[1].append(row.get("index") or str(i))
-    paused = False
-    next_time = 0
+    jobs = deque()
     for key, (row, indices) in sorted(groups.items(), key=lambda x: x[0][0]):
         if key[0] == "article":
             result = {"article": key[1], "doi": row["doi"], "status": "ready"}
         elif not (row["doi"] or row["title"]):
             result = {"status": "review"}
-        elif paused:
-            result = {"status": "deferred"}
-        elif max(time.monotonic(), next_time) >= deadline:
-            result = {"status": "timeout"}
         else:
-            time.sleep(max(0, next_time - time.monotonic()))
-            remaining = deadline - time.monotonic()
-            result = bounded(row, min(seconds, remaining)) if remaining > 0 else {"status": "timeout"}
-            paused = result["status"] == "limited"
-            next_time = time.monotonic() + 1
+            result = cached(cache, key)
+            if not result:
+                jobs.append((key, row, indices))
+                continue
+        yield {"indices": indices, "doi": row["doi"], **result}
+    for (key, row, indices), result in schedule(jobs, seconds, time.monotonic() + budget):
+        remember(cache, key, result)
         yield {"indices": indices, "doi": row["doi"], **result}
 
 
@@ -111,7 +177,8 @@ if __name__ == "__main__":
         parser.add_argument("csv")
         parser.add_argument("--seconds", type=float, default=15)
         parser.add_argument("--budget", type=float, default=120)
+        parser.add_argument("--cache", type=Path)
         args = parser.parse_args()
         with open(args.csv, encoding="utf-8-sig", newline="") as stream:
-            for item in queue(csv.DictReader(stream), args.seconds, args.budget):
+            for item in queue(csv.DictReader(stream), args.seconds, args.budget, args.cache):
                 print(json.dumps(item, separators=(",", ":")), flush=True)

@@ -98,3 +98,69 @@ def test_partial_timeout(tmp_path):
     (tmp_path / "A.pdf.fdmdownload").write_bytes(b"x")
     (tmp_path / "B.pdf").write_bytes(b"%PDF-1.7")
     assert list(events) == [{"status": "timeout", "writing": ["1", "2"], "missing": []}]
+
+
+def test_success_cache_only_and_expiry(tmp_path, monkeypatch):
+    r = helper("resolve")
+    rows = [{"doi": "10.1109/abc"}]
+    calls = []
+
+    def run(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"status": "timeout"}
+        return dict(status="ready", article="123", doi="10.1109/abc")
+
+    monkeypatch.setattr(r, "bounded", run)
+    assert list(r.queue(rows, cache=tmp_path))[0]["status"] == "timeout"
+    assert not list(tmp_path.iterdir())
+    list(r.queue(rows, cache=tmp_path))
+    assert list(r.queue(rows, cache=tmp_path))[0]["cached"]
+    assert len(calls) == 2
+    import os
+    os.utime(next(tmp_path.iterdir()), (0, 0))
+    list(r.queue(rows, cache=tmp_path))
+    assert len(calls) == 3
+
+
+def test_adaptive_overlap(monkeypatch):
+    import threading
+    r = helper("resolve")
+    barrier = threading.Barrier(2)
+    jobs = r.deque((i, i, [i]) for i in range(3))
+
+    def work(i, seconds):
+        if i:
+            barrier.wait(timeout=3)
+        return {"status": "ready"}
+
+    monkeypatch.setattr(r, "bounded", work)
+    assert len(list(r.schedule(jobs, 10, r.time.monotonic() + 10, spacing=0))) == 3
+
+
+def test_pipeline_first_page_and_conflict(tmp_path, monkeypatch):
+    w = helper("watch")
+    rows = [dict(title=t, author="Lee", doi=f"10.1109/{i}",
+                 IEEE=f"https://ieeexplore.ieee.org/document/{i}")
+            for i, t in enumerate(["First paper", "Other paper"], 1)]
+    page = b"First paper Lee\nDigital Object Identifier 10.1109/1"
+    monkeypatch.setattr(w.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, page))
+    events = w.pipeline(tmp_path, rows, 2, None, interval=.005)
+    assert next(events)["count"] == 2
+    for row in rows:
+        assert next(events)["article"]
+        (tmp_path / (row["title"] + ".pdf")).write_bytes(b"%PDF-1.5\n%%EOF")
+    summary, = events
+    assert summary["matched"] == ["1"]
+    assert summary["review"] == {"2": "conflict"}
+    assert not summary["missing"]
+
+
+def test_missing_text_reader_needs_review(monkeypatch):
+    w = helper("watch")
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError()
+
+    monkeypatch.setattr(w.subprocess, "run", missing)
+    assert w.inspect_page(Path("absent.pdf"), [{}]) == "review"

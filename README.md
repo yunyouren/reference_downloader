@@ -6,7 +6,7 @@
 
 ## 交给 AI
 
-推荐复制整个 paper-download 文件夹到 AI 技能目录。只复制 [SKILL.md](skills/paper-download/SKILL.md) 也能使用，完整包附带可直接运行的 [批量 DOI 与 IEEE 编号查询](skills/paper-download/examples/resolve.py) 和 [FDM 下载目录监测](skills/paper-download/examples/watch.py)，仅使用 Python 标准库。机构下载优先使用已登录的浏览器。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
+推荐复制整个 paper-download 文件夹到 AI 技能目录。只复制 [SKILL.md](skills/paper-download/SKILL.md) 也能使用，完整包附带可直接运行的 [批量 DOI 与 IEEE 编号查询](skills/paper-download/examples/resolve.py) 和 [FDM 下载目录监测](skills/paper-download/examples/watch.py)，仅使用 Python 标准库。机构下载优先使用已登录的浏览器。可用 [流水线模式](skills/paper-download/references/browser_download.md) 并行查编号、监测落盘和初筛首页，浏览器操作由 AI 完成。拿到 `paper-download.zip` 时，解压后保留 `paper-download/SKILL.md` 这一层结构。仓库也提供 [Claude 兼容副本](.claude/skills/paper-download/skill.md)，任选一份即可。
 
 把清单或附件交给 AI，直接说出需要的结果。
 

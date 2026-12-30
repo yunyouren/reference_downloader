@@ -2,6 +2,8 @@
 
 示例 resolve.py 接受 UTF-8 CSV。建议列为 index,title,author,year,doi,IEEE,volume,page。author 填第一作者姓，page 填页码范围。缺失字段留空。IEEE 列可填完整文章页链接。仅把公开书目信息交给 Crossref。
 
+选用 --cache 路径时，只保存成功解析的 DOI 和文章号，30 天过期。已有链接和缓存优先返回。首次请求成功且响应快时允许两个在途请求，启动间隔至少一秒。超时或慢响应降至一个，遇 429、401、403 停止发新请求。遵守来源更严格的限制。
+
 输出每行一个 JSON 对象。indices 对应原编号。ready 时 article 是 IEEE 文章号，打开 https://ieeexplore.ieee.org/document/ 加上编号。编号为空时使用 doi 解析出版方。已有 IEEE 链接直接保留，未提供 DOI 时按需从文章页补。跨输入类型再按返回的文章号或 DOI 去重。下载前核对原始文献，尤其是同题会议版与期刊版。
 
 review 只列候选，核对拼写、卷期页和署名后再选。limited 时遵守 retry_after，其余 deferred 换公开来源或稍后续查。--seconds 15 和 --budget 120 分别限制单次查询和批次联网时间，超时不阻塞后续已知链接。按完成结果排队，无需等全表。以下为需要自定义时的示例。
