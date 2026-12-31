@@ -29,11 +29,10 @@ description: 根据期刊目录链接筛选整期论文，核对 ZIP 并补漏�
 
 官网打包成功提示不代表收齐。每次核验本批实际 DOI 集合，缺项先确认无在途文件再单篇补下。保留进度，授权失效时暂停该站并在恢复后续跑。
 
-**散篇** 可一次启动 `python -I -S examples/watch.py papers.csv 下载目录 --pipeline --cache 工作目录/cache`。只传本轮待下载行，按组执行。CSV 使用唯一 index、title、author（第一作者姓）、year、doi、IEEE（完整文章链接）。收到 ready 和文章编号即可在授权浏览器里批量操作，不等全表。示例不控制浏览器。summary 中只需处理异常，保存前按 files 对照文件。重新下载时省略 --cache。
+**普通任务** 统一使用 `python -I -S examples/run.py 任务目录 --csv 清单.csv --watch 下载目录`。它负责索引已有文件、监测落盘、首页核验、失败分类和断点续跑。无需单独启动监测脚本。
 
-- `python -I -S examples/resolve.py papers.csv` 批量输出 DOI 和 IEEE 编号，已有文章链接立即排队。用返回编号打开对应 IEEE 文章页。见[输入与限时](references/batch_download.md)。
-- `python -I -S examples/watch.py group.csv 下载目录` 后台运行，收到 ready 再点击。candidate 只表示文件待核验。
+**整期任务** 先用 `run.py --url` 建立候选清单，确认后用 `scheduler.py` 生成按页分组的批次。下载结束仍由 `run.py` 负责核验、补漏和打包。内部模块不作为用户入口。
 
 - [机构浏览器与异步落盘](references/browser_download.md)
 - [首页匹配与异常复核](references/pdf_verify.md)
-**整期调度** 有目录位置表时优先按 examples/scheduler.py 的分组执行。每页只提取一次文章编号，按显示顺序写入任务目录 toc.txt，封面等无编号项用 - 占位。执行 python -I -S examples/scheduler.py 任务目录 下载目录，输出页码及页内位置（均从 1 开始）。同页优先官网批量，核对文章号再提交。已有任务在途时不要重复提交。详见[批次调度](references/batch_download.md)。
+**整期调度** 只使用 `run.py` 和 `scheduler.py` 两个入口。先用 `run.py --url` 生成候选清单，确认后用 `scheduler.py` 按文章编号生成批次。下载结束仍由 `run.py` 负责核验、补漏和打包。
