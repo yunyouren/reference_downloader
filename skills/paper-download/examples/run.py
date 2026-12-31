@@ -19,10 +19,7 @@ POWER = ("converter", "inverter", "rectifier", "switching", "modulation", "pwm",
          "power device", "dc link", "dc dc", "ac dc", "switch mode", "resonant", "hvdc", "mmc")
 
 
-def write(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
-        fp.write(data)
-    Path(fp.name).replace(path)
+write = org["write"]
 
 
 def report(**fields):
@@ -158,6 +155,10 @@ class Progress:
 
     def __call__(self, rows, found, issues, event):
         review = {doi for _, doi, _ in issues}
+        # Persist verified identities even while the final manifest is pending.
+        write(self.job / "live.json", json.dumps(dict(
+            found=found, review=sorted(review - {""}), running=event != "finish"
+        )).encode())
         pending = [d for d in rows if d not in found and d not in review]
         if event == "zip":
             self.tried.update(self.current)

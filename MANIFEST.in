@@ -25,3 +25,5 @@ include config/domain_cookies.example.json config/papers.example.csv
 include scripts/build_exe.py scripts/verify_release.py
 include scripts/run_batch_download.ps1 scripts/run_reference_tool.ps1
 include scripts/run_check_cookie.ps1 scripts/run_browser_cookie_bridge.ps1
+include skills/paper-download/examples/scheduler.py
+include .claude/skills/paper-download/examples/scheduler.py

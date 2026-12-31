@@ -18,6 +18,23 @@ from urllib.parse import quote
 LIMIT = 96 * 1024 * 1024
 
 
+def write(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
+        fp.write(data)
+    temp = Path(fp.name)
+    try:
+        for attempt in range(6):
+            try:
+                temp.replace(path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * 2 ** attempt)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def key(text):
     return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if c.isalnum())
 
@@ -289,9 +306,7 @@ def organize(selection, output, sources, archive=None, watch=None, seconds=240, 
     reports = {"download_manifest.csv": manifest, "retry.csv": table(retry, fields),
                "review.json": json.dumps(issues, ensure_ascii=False).encode()}
     for name, data in reports.items():
-        with tempfile.NamedTemporaryFile(dir=output, delete=False) as fp:
-            fp.write(data)
-        Path(fp.name).replace(output / name)
+        write(output / name, data)
     complete = len(found) == len(rows)
     if archive and complete:
         if progress and archive.exists():

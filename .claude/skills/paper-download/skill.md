@@ -36,3 +36,4 @@ description: 根据期刊目录链接筛选整期论文，核对 ZIP 并补漏�
 
 - [机构浏览器与异步落盘](references/browser_download.md)
 - [首页匹配与异常复核](references/pdf_verify.md)
+**整期调度** 有目录位置表时优先按 examples/scheduler.py 的分组执行。每页只提取一次文章编号，按显示顺序写入任务目录 toc.txt，封面等无编号项用 - 占位。执行 python -I -S examples/scheduler.py 任务目录 下载目录，输出页码及页内位置（均从 1 开始）。同页优先官网批量，核对文章号再提交。已有任务在途时不要重复提交。详见[批次调度](references/batch_download.md)。
