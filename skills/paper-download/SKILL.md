@@ -23,7 +23,7 @@ description: 根据期刊目录链接筛选整期论文，核对 ZIP 并补漏�
 
 ## 可选快捷方式
 
-在技能目录使用 Python 3.10+，无需第三方包。需要机构全文时，先运行 `reference-browser-cookies --output cookies/ieee.json`，工具会启动或连接本机 Edge/Chrome。用户手动登录 IEEE 后，工具自动提取 Cookie，用户不需要复制 Cookie。浏览器在下载结束前保持打开。缺少示例时按上文执行。只读相关说明。
+在技能目录使用 Python 3.10+，无需第三方包。需要机构全文时，先运行 `reference-browser-cookies --output cookies/ieee.json`。工具默认只连接已经用远程调试端口打开的本机 Edge/Chrome，不会弹出新窗口。用户手动登录 IEEE 后，工具自动提取 Cookie，用户不需要复制 Cookie。若没有可连接的浏览器，使用 `--port 9222` 指定端口，或明确添加 `--launch-dedicated` 才启动专用窗口。浏览器在下载结束前保持打开。缺少示例时按上文执行。只读相关说明。
 
 **整期或 ZIP** 首选 `python -I -S examples/run.py 任务目录`。第一次加 `--url 目录链接 --header "官网卷期、月份及总数" --power`。先核对 candidates.csv，关键词仅排序，不丢弃未命中题名。按候选表 index 用 `--select 1,3-5 --watch 下载目录`，或传 `--csv 已确认清单.csv`。读 next.csv 的链接操作浏览器，不把临时序号当成官网位置。先等 ready，再按 queue 分组操作，不必不断读取网页。后续续跑省略选项 --select 和 --csv，已完成的文件可用 --import-files 接回。见[统一入口](references/batch_download.md)。
 

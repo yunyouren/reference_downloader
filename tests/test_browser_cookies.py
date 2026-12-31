@@ -291,7 +291,7 @@ def test_open_rejects_saved_state_for_another_browser_or_profile(tmp_path, monke
     monkeypatch.setattr(bridge, "_connect_existing", lambda _: pytest.fail("wrong state reused"))
     def stop(_): raise BrowserBridgeError("launch requested")
     monkeypatch.setattr("core.browser_cookies.find_browser", stop)
-    with pytest.raises(BrowserBridgeError, match="launch requested"):
+    with pytest.raises(BrowserBridgeError, match="没有找到可连接的已打开浏览器"):
         bridge.open()
 
 

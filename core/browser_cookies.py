@@ -1,8 +1,9 @@
 """Browser-assisted Cookie export through Chrome/Edge DevTools Protocol.
 
-This module deliberately keeps the browser boundary small.  It launches a
-dedicated, visible browser profile, lets the user complete the normal website
-login, and reads only cookies for the selected site through CDP.  Cookie names
+This module deliberately keeps the browser boundary small.  It first connects
+to an already running browser with a local CDP port, lets the user complete the
+normal website login, and reads only cookies for the selected site through CDP.
+Cookie names
 and values never appear in return values, logs, or exceptions created here.
 
 The default profile is persistent so a later run can reconnect to the same
@@ -35,6 +36,7 @@ DEFAULT_IEEE_LOGIN_URL = "https://ieeexplore.ieee.org/Xplore/home.jsp"
 DEFAULT_STARTUP_TIMEOUT = 25.0
 DEFAULT_LOGIN_TIMEOUT = 300.0
 DEFAULT_POLL_INTERVAL = 1.5
+DEFAULT_DEBUG_PORTS = (9222, 9223, 9229)
 BRIDGE_STATE_DIR_NAME = ".reference_downloader"
 
 
@@ -309,6 +311,11 @@ def _find_page_target(port: int, *, timeout: float = 1.0) -> dict[str, Any] | No
     return None
 
 
+def _discover_debug_ports() -> list[int]:
+    """Return common local CDP ports that are actually serving a browser."""
+    return [port for port in DEFAULT_DEBUG_PORTS if _debug_version(port) is not None]
+
+
 def _find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -498,6 +505,7 @@ class BrowserCookieBridge:
         login_timeout: float = DEFAULT_LOGIN_TIMEOUT,
         poll_interval: float = DEFAULT_POLL_INTERVAL,
         min_cookies: int = 1,
+        launch_dedicated: bool = False,
         state_file: Path | str | None = None,
         progress_callback: Callable[[str], None] | None = None,
         connection_factory: Callable[..., _WebSocketLike] | None = None,
@@ -513,6 +521,7 @@ class BrowserCookieBridge:
         self.login_timeout = float(login_timeout)
         self.poll_interval = max(0.2, float(poll_interval))
         self.min_cookies = max(1, int(min_cookies))
+        self.launch_dedicated = bool(launch_dedicated)
         profile_key = hashlib.sha256(str(self.profile_dir).encode()).hexdigest()[:16]
         self.state_file = Path(state_file).expanduser() if state_file else _default_state_dir() / f"{site}-{browser}-{profile_key}.json"
         self.progress_callback = progress_callback or (lambda _message: None)
@@ -547,7 +556,7 @@ class BrowserCookieBridge:
         if self.session is not None and self.client is not None:
             return self.session
         state = _load_state(self.state_file)
-        candidate_ports = [self.port] if self.port else []
+        candidate_ports = [self.port] if self.port else _discover_debug_ports()
         saved_port = state.get("port")
         saved_profile = state.get("profile_dir")
         matching_state = (
@@ -555,7 +564,7 @@ class BrowserCookieBridge:
             and Path(saved_profile).expanduser().resolve() == self.profile_dir
             and (self.browser == "auto" or state.get("browser") == self.browser)
         )
-        if not candidate_ports and matching_state and isinstance(saved_port, int) and 0 < saved_port < 65536:
+        if self.launch_dedicated and not candidate_ports and matching_state and isinstance(saved_port, int) and 0 < saved_port < 65536:
             candidate_ports.append(saved_port)
         for candidate in candidate_ports:
             existing = self._connect_existing(candidate)
@@ -567,6 +576,12 @@ class BrowserCookieBridge:
 
         if self.port and self.session is None:
             raise BrowserBridgeError("指定端口没有可用浏览器，请确认远程调试会话仍在运行。")
+
+        if self.session is None and not self.launch_dedicated:
+            raise BrowserBridgeError(
+                "没有找到可连接的已打开浏览器。请用带 --remote-debugging-port=9222 的 Edge/Chrome 启动，"
+                "或显式添加 --launch-dedicated 使用专用浏览器。"
+            )
 
         if self.session is None:
             browser_name, browser_path = find_browser(self.browser)
@@ -751,6 +766,7 @@ def extract_browser_cookies(
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     min_cookies: int = 1,
     navigate: bool = True,
+    launch_dedicated: bool = False,
     progress_callback: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Convenience API that leaves the browser process running."""
@@ -763,6 +779,7 @@ def extract_browser_cookies(
         login_timeout=login_timeout,
         poll_interval=poll_interval,
         min_cookies=min_cookies,
+        launch_dedicated=launch_dedicated,
         progress_callback=progress_callback,
     )
     try:

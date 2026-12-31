@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open a dedicated browser, wait for an IEEE login, and export its cookies."""
+"""Connect to a logged-in browser and export IEEE cookies."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,7 @@ from core.version import __version__
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Launch or reuse a dedicated Chrome/Edge session, let the user log in to IEEE, "
+            "Connect to an already running Chrome/Edge session, let the user log in to IEEE, "
             "and export IEEE cookies without printing cookie values."
         )
     )
@@ -30,6 +30,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--browser", choices=["auto", "chrome", "edge"], default="auto")
     parser.add_argument("--profile-dir", help="Persistent bridge-owned browser profile directory")
     parser.add_argument("--port", type=int, help="Connect to an already running CDP browser on this local port")
+    parser.add_argument(
+        "--launch-dedicated", action="store_true",
+        help="找不到已打开的调试浏览器时，才启动独立浏览器。默认不会新开窗口",
+    )
     parser.add_argument("--startup-timeout", type=float, default=DEFAULT_STARTUP_TIMEOUT)
     parser.add_argument("--login-timeout", type=float, default=DEFAULT_LOGIN_TIMEOUT)
     parser.add_argument("--poll-interval", type=float, default=1.5)
@@ -87,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             login_timeout=args.login_timeout,
             poll_interval=args.poll_interval,
             min_cookies=args.min_cookies,
+            launch_dedicated=args.launch_dedicated,
             navigate=not args.no_navigate,
             progress_callback=progress,
         )
